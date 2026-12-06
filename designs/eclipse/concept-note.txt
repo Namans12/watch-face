@@ -1,0 +1,12 @@
+Eclipse
+=======
+
+Two-sentence summary:
+A total solar eclipse: a black moon wrapped in a pearly corona, where a brilliant diamond-ring flare marks the minute and a long warm streamer marks the hour.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: the 'diamond ring' moment of a total eclipse, the single bright bead of sunlight at the moon's edge. Audience: wearers who like dramatic, minimal, high-contrast faces. Key features: a black moon fills the centre with a layered corona of white-hot rim, gold-to-rose streamers and small prominences. The minute is the diamond-ring flare travelling round the edge; the hour is a tapering warm streamer. A small serif time and date sit inside the dark disc for precise reading. Unique elements: the hands are light itself rather than objects, and the black centre suits OLED, staying mostly dark. Always-on mode shows a dim moon outline, a dot for the minute and a short line for the hour.
+
+Word count: 116
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Fraunces, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

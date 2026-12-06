@@ -1,0 +1,12 @@
+Bloom
+=====
+
+Two-sentence summary:
+A twelve-petal mandala where one petal opens for every hour of the day; a hairline ring fills with the minutes around a soft serif time.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: flowers that open and close with the sun, and mandala geometry. Audience: wearers who want an expressive, feminine-leaning or artistic face that still reads clearly. Key features: twelve almond petals ring the dial; petals up to the current hour are open and lit in a coral-to-magenta-to-violet gradient with fine veins, later petals are faint outlines. The current hour's petal glows. A hairline gradient ring fills with the minutes, and a soft serif time with date sits in the centre. Unique elements: the face grows through the day, so progress through time is felt as a flower opening; at a glance you know roughly the hour from the bloom alone. Always-on mode keeps petal outlines and dim digits.
+
+Word count: 118
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Fraunces, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

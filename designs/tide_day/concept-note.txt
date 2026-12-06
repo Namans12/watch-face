@@ -1,0 +1,12 @@
+Tide Day
+========
+
+Two-sentence summary:
+A 24-hour bucket: a luminous sea that is empty at midnight, rises through the day and brims by 23:59, then ebbs away and starts again.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: tides, hourglasses, and the feeling of a day filling up. Audience: productivity-minded wearers who like to see how much of the day has passed. Key features: a glowing turquoise sea with a soft crest rises from the bottom of the dial as the day progresses; a slim gauge on the right marks the hours with 06, 12 and 18 labelled. Large thin digits float over the water with date above and battery below. At midnight the water drains in a short ebb and refills from zero. Unique elements: the whole face is a progress bar for the day, readable from across a room; the gauge stays above the water so the level always reads clearly. Always-on mode shows only a thin level line and dim digits.
+
+Word count: 127
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Outfit, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

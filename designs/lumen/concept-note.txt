@@ -1,0 +1,12 @@
+Lumen
+=====
+
+Two-sentence summary:
+A dress watch: a sunburst dial that catches light from the upper left, faceted silver batons, a date window at six and two refined sub-dials.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: classic dress watches with brushed sunburst dials. Audience: professionals who want a smart, traditional look on a smartwatch. Key features: a radial-brushed sunburst dial brighter toward the light, available in Midnight blue, Forest, Bordeaux and Graphite; faceted silver batons with a double baton at 12; lume-filled sword hands with soft shadows; a slim accent seconds hand; a white date window at six; two sub-dials at nine and three, battery and steps by default, selectable by the wearer. Unique elements: light direction is consistent across dial, indices and hands, so it reads like a real polished watch; colour themes change the dial without breaking that realism. Always-on mode keeps 12 thin markers and dim hands.
+
+Word count: 115
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Outfit, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

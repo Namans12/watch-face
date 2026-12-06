@@ -1,0 +1,12 @@
+Cascade
+=======
+
+Two-sentence summary:
+An analog face where the numerals flow from a grand 12 down to a delicate 11, tapering in size and colour round the dial; the current hour lights up.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: water falling and spreading, and the idea that time flows rather than ticks. Audience: wearers who love classic analog faces but want something new. Key features: twelve serif numerals taper geometrically from a large 12 to a small 11, coloured along a warm-to-violet gradient (cream, peach, rose, violet, indigo), all aligned on a common outer circle. The numeral for the current hour glows. Slender ivory hands with gradient inlays and a coral seconds hand read cleanly over the dark dial. Unique elements: hierarchy is built into the numerals themselves, so the dial has a natural direction and rhythm; the lit hour gives a second, instant cue. Always-on mode keeps hands and dim numerals.
+
+Word count: 114
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Fraunces, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

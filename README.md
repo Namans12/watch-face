@@ -18,7 +18,8 @@ What you get:
 - `mock_face.py`, a Mac-side renderer that previews a face without a watch.
 - `check.py` and a 466 px SVG template for designing round OLED faces with proper safe zones and always-on limits.
 - Notes on the Watch Face Format behaviour that is not in the documentation ([docs/WFF-NOTES.md](docs/WFF-NOTES.md)).
-- A workflow for building new faces with an AI coding agent ([docs/AGENTIC.md](docs/AGENTIC.md)).
+- A workflow for building new faces with an AI coding agent ([docs/AGENTIC.md](docs/AGENTIC.md)); agents start at [AGENTS.md](AGENTS.md).
+- Layered SVG design files for every face in [designs/](designs/), editable in Figma or Illustrator.
 
 ## Quick start
 
@@ -44,6 +45,7 @@ What you get:
 
 ```
 README.md              this file
+AGENTS.md              entry point for AI coding agents (CLAUDE.md imports it)
 LICENSE                MIT (code); fonts keep their own SIL OFL licences
 docs/
   SETUP.md             install everything, prepare and pair the watch, troubleshooting
@@ -53,9 +55,11 @@ docs/
   AGENTIC.md           building new faces with an AI coding agent, with a starter prompt
   DESIGN-KIT.md        the 466 px template and the design checker
   contest-playbook.html  research write-up from the design contest that started this project
+designs/<name>/        layered 466 px SVG (editable in Figma/Illustrator) + previews for every face
 toolkit/
   build_face.py        build, sign, install and screenshot faces
   mock_face.py         Mac-side approximate renderer
+  export_designs.py    regenerates designs/ (layered SVG + previews)
   preview.py           SDK discovery, signing, adb helpers; PNG design to preview face
   check.py             design checker for exported PNGs
   make_template.py     regenerates titan-466-template.svg

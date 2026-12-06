@@ -149,3 +149,13 @@ written in.
 
 `toolkit/build/`, `toolkit/backups/`, `*.apk`, `*.zip`, `*.keystore` and `__pycache__/` are git-ignored. Never commit the
 debug keystore.
+
+## Design exports
+
+```bash
+python3 toolkit/export_designs.py all        # or: orbit bloom ...
+```
+
+Writes `designs/<name>/design-466-layered.svg` (one named layer per face element, with an `Active` group and a hidden
+`Always-on (AOD)` group; it opens as editable layers in Figma and Illustrator) plus `preview-466.png` and
+`preview-466-aod.png`. Rerun it after changing a face so the design files stay in step with the code.

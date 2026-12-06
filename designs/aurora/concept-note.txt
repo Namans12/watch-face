@@ -1,0 +1,12 @@
+Aurora
+======
+
+Two-sentence summary:
+Northern lights over a mountain ridge and pine forest; the aurora curtains drift with a tilt of the wrist, with thin luminous digits in the sky.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: watching the aurora from a dark ridge, green curtains rippling into violet. Audience: travellers and outdoor lovers who want a living scenic face. Key features: three translucent aurora curtains, green at the hem to teal to violet at the top, layered over a starry sky, a far blue range and a near black pine ridge. Large thin digits with an icy gradient sit in the upper sky with the date; battery sits low on the dark ground. Unique elements: each curtain is a separate depth layer that shifts at a different rate as the wrist tilts, giving real parallax; the dark lower half keeps the face OLED-friendly. Always-on mode shows only the ridge outline and dim digits.
+
+Word count: 118
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Outfit, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.

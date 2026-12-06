@@ -1,0 +1,12 @@
+Orbit
+=====
+
+Two-sentence summary:
+A hands-free analog face where the solar system tells the time: a ringed gas giant marks the hour, a blue cloud-wrapped world marks the minute, and a small white moon glides round the rim with the seconds.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: orreries, the brass clockwork models of the solar system, and the quiet of a night sky. Audience: young, curious wearers who want a face that feels alive without being busy. Key features: the hour is a ringed gas giant on the inner orbit, the minute a blue world with clouds on the outer orbit, the seconds a white moon at the rim; each body trails a soft orbit path. The digital time sits at the centre like a sun, with battery above and date below, so exact time is always one glance away. Unique elements: every planet is lit from the centre, so its day side always faces the sun as it travels; reading the time becomes reading the sky. Always-on mode reduces to two hairline orbits, outlined planets and dim digits, keeping lit pixels low.
+
+Word count: 137
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Outfit, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.
