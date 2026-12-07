@@ -45,11 +45,12 @@ def build(S):
     d.line([S * 0.12 * SS, 2 * SS, S * 0.88 * SS, 2 * SS], fill=(90, 160, 170, 255), width=int(1.5 * SS))
     imgs["level_aod"] = down(lvl, S)
 
-    di, dx, size, t, b = digit_font("wd", "Outfit", S * 0.24, wght=260, colour="#ffffff", to="#dff8ff")
-    da, dax, sa, _, _ = digit_font("wa", "Outfit", S * 0.24, wght=200, colour="#8a95a3")
+    di, dx, size, t, b = digit_font("wd", "Outfit", S * 0.27, wght=260, colour="#ffffff", to="#dff8ff")
+    da, dax, sa, _, _ = digit_font("wa", "Outfit", S * 0.27, wght=200, colour="#8a95a3")
     imgs.update(di)
     imgs.update(da)
     ty = c - (t + b) / 2 - S * 0.03
+    tw = S - round(S * 0.07)  # time box centred ~0.035S left of centre, clear of the gauge labels on the right
 
     G = W  # square water layer centred on the screen, so it pivots about the centre
     gx, gy = -pad, -(G - S) // 2
@@ -68,13 +69,13 @@ def build(S):
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S), water, full_image("gauge", S),
-            time_text("h:mm", 0, ty, S, size, "wd", size),
-            text(0, S * 0.15, S, 24, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#9fc4d6", letter_spacing=0.16),
-            text(0, S * 0.8, S, 24, "%s%%", ["[BATTERY_PERCENT]"], size=15, color="#d8fbff"),
+            time_text("h:mm", 0, ty, tw, size, "wd", size),
+            text(0, S * 0.18 - 17, S, 33, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=22, color="#9fc4d6", letter_spacing=0.16),
+            text(0, S * 0.735 - 16, S, 32, "%s%%", ["[BATTERY_PERCENT]"], size=21, color="#d8fbff"),
         ], "active"),
         group("ambient", S, [
             part_image("level_aod", 0, S, S, S, inner=f'<Transform target="y" value="{lvl_aod}"/>'),
-            time_text("h:mm", 0, ty, S, sa, "wa", sa),
+            time_text("h:mm", 0, ty, tw, sa, "wa", sa),
         ], "ambient"),
     ])
     prev = imgs["bg"].convert("RGBA")

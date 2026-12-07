@@ -100,7 +100,8 @@ def build(S):
     d.ellipse([(c - 5) * SS, (c - 5) * SS, (c + 5) * SS, (c + 5) * SS], fill=(20, 18, 30, 255))
     imgs["cap"] = down(cap, S)
 
-    date = text(c - 60, c + S * 0.13, 120, 26, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=17, color="#b9a9c9",
+    # 23 px label, 34 px line box centred on the old position; 170 px wide fits "WED 25" with tracking
+    date = text(c - 85, c + S * 0.13 - 4, 170, 34, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=23, color="#b9a9c9",
                 letter_spacing=0.12)
 
     scene = "\n    ".join([

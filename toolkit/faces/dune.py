@@ -81,7 +81,7 @@ def build(S):
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
-            text(0, S * 0.2, S, 24, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#ffd8c2", letter_spacing=0.18),
+            text(0, S * 0.2 - 6, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#ffd8c2", letter_spacing=0.18),
             hands(S, "hour", "minute"), vector_second(S, S * 0.42, S * 0.1, 2.4, "#ff9a5c", pin=S * 0.016),
         ], "active"),
         group("ambient", S, [full_image("bg_aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),

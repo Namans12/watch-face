@@ -194,13 +194,27 @@ def render(name, S, hhmmss, ambient=False, spec=None, transparent=False):
             out.alpha_composite(lay, (round(px0), round(py0)))
         elif tag == "ComplicationSlot":
             sx, sy = ox + float(el.get("x")), oy + float(el.get("y"))
+            pol = el.find("DefaultProviderPolicy")
+            want = pol.get("defaultSystemProviderType") if pol is not None else "RANGED_VALUE"
+            sample = {"STEP_COUNT": "12,480", "HEART_RATE": "99", "WATCH_BATTERY": "74%"}.get(pol.get("defaultSystemProvider") if pol is not None else "", "74")
             for comp in el.findall("Complication"):
-                if comp.get("type") == "RANGED_VALUE":
-                    for ch in comp:
-                        if ch.tag == "PartDraw":
-                            draw(ch, sx, sy)
-                    sw, sh_ = float(el.get("width")), float(el.get("height"))
-                    ImageDraw.Draw(out).text((sx + sw / 2, sy + sh_ * 0.62), "74", font=fnt(sw * 0.2), fill=(255, 255, 255), anchor="mm")
+                if comp.get("type") != want:
+                    continue
+                for ch in comp:
+                    if ch.tag == "PartDraw":
+                        draw(ch, sx, sy)
+                both = comp.find("Condition/Compare[@expression='both']")
+                if both is None:
+                    continue
+                dd = ImageDraw.Draw(out)
+                for ch in both:
+                    x, y, w, h = (float(ch.get(k)) for k in ("x", "y", "width", "height"))
+                    if ch.tag == "PartImage":  # icon placeholder: a glyph-like blob inside the icon box
+                        m = w * 0.18
+                        dd.rounded_rectangle([sx + x + m, sy + y + m * 1.3, sx + x + w - m, sy + y + h - m * 1.3], radius=w * 0.15, fill=colour(ch.get("tintColor", "#ffffffff")))
+                    elif ch.tag == "PartText":
+                        fs = float(ch.find("Text/Font").get("size"))
+                        dd.text((sx + x + w / 2, sy + y + h / 2), sample, font=fnt(fs * 1.15), fill=colour(ch.find("Text/Font").get("color"))[:3], anchor="mm")
         elif tag in ("Condition",):
             pass
 

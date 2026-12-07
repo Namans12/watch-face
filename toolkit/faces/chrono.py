@@ -71,18 +71,18 @@ def build(S):
         ad.ellipse([x * SS - r, y * SS - r, x * SS + r, y * SS + r], fill=(110, 125, 105, 255))
     imgs["aod"] = down(ai, S)
 
-    D = S * 0.19
-    th = round(S * 0.009)
-    slots = [ring_slot(1, S * 0.3, c, D, "WATCH_BATTERY", "slot_left", cfg(0), cfg(1), cfg(2), thick=th),
-             ring_slot(2, S * 0.7, c, D, "STEP_COUNT", "slot_right", cfg(0), cfg(1), cfg(2), thick=th),
-             ring_slot(3, c, S * 0.7, D, "HEART_RATE", "slot_bottom", cfg(0), cfg(1), cfg(2), thick=th)]
+    D = S * 0.245
+    th = round(S * 0.012)
+    slots = [ring_slot(1, S * 0.285, c, D, "WATCH_BATTERY", "slot_left", cfg(0), cfg(1), cfg(2), thick=th),
+             ring_slot(2, S * 0.715, c, D, "STEP_COUNT", "slot_right", cfg(0), cfg(1), cfg(2), thick=th),
+             ring_slot(3, c, S * 0.715, D, "HEART_RATE", "slot_bottom", cfg(0), cfg(1), cfg(2), thick=th)]
     pin = round(S * 0.01)
     configs, strings = theme_config(THEMES, label="Accent")
     strings.update({"slot_left": "Left", "slot_right": "Right", "slot_bottom": "Bottom"})
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
-            text(0, S * 0.24, S, 22, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=14, color="#c9ccd4", letter_spacing=0.2),
+            text(0, S * 0.235, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#c9ccd4", letter_spacing=0.2),
         ], "active"),
         *slots,
         group("active_top", S, [

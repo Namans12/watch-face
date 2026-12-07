@@ -58,23 +58,24 @@ def build(S):
         bg.alpha_composite(ic, (round(x - ic.width / 2), round(y - ic.height / 2)))
     imgs["bg"] = bg.convert("RGB")
 
-    di, dx, size, t, b = digit_font("pt", "SpaceGrotesk", S * 0.155, wght=500, colour="#ffffff", to="#cfe6ff")
-    da, dax, sa, _, _ = digit_font("pa", "SpaceGrotesk", S * 0.155, wght=300, colour="#7d8894")
+    di, dx, size, t, b = digit_font("pt", "SpaceGrotesk", S * 0.19, wght=500, colour="#ffffff", to="#cfe6ff")
+    da, dax, sa, _, _ = digit_font("pa", "SpaceGrotesk", S * 0.19, wght=300, colour="#7d8894")
     imgs.update(di)
     imgs.update(da)
-    ty = c - (t + b) / 2 - S * 0.04
+    ty = c - (t + b) / 2 - S * 0.05
     arcs = [arc(S, c, c, S * rf, th, START, f"{START} + {SPAN} * {expr}", gradient=grad) for rf, grad, expr, _ in GAUGES]
-    vy = ty + b + S * 0.04
+    vy = ty + b + S * 0.035
+    vw, vh, vs = round(S * 0.2), 30, 20  # stat boxes: wide enough for "12,480", 1.5x-size height
     vals = [
-        text(c - S * 0.21, vy, S * 0.14, 22, "%s", ["[STEP_COUNT]"], size=14, color="#b7f36b"),
-        text(c - S * 0.07, vy, S * 0.14, 22, "%s", ["[BATTERY_PERCENT]"], size=14, color="#7fd8ff"),
-        text(c + S * 0.07, vy, S * 0.14, 22, "%s", ["[HEART_RATE]"], size=14, color="#ff8a9a"),
+        text(c - S * 0.2 - vw / 2, vy, vw, vh, "%s", ["[STEP_COUNT]"], size=vs, color="#b7f36b"),
+        text(c - vw / 2, vy, vw, vh, "%s", ["[BATTERY_PERCENT]"], size=vs, color="#7fd8ff"),
+        text(c + S * 0.2 - vw / 2, vy, vw, vh, "%s", ["[HEART_RATE]"], size=vs, color="#ff8a9a"),
     ]
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S), *arcs,
             time_text("h:mm", 0, ty, S, size, "pt", size),
-            text(0, ty + t - S * 0.075, S, 22, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=15, color="#8fa3b8", letter_spacing=0.14),
+            text(0, ty + t - S * 0.065 - 15, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#8fa3b8", letter_spacing=0.14),
             *vals,
         ], "active"),
         group("ambient", S, [

@@ -84,8 +84,8 @@ def build(S):
             rotating("hours", S, a_h),
             full_image("shade", S),
             arc(S, c, c, rh0 - S * 0.045, S * 0.012, 0, "[SECOND] * 6", gradient=["#3a3f4a", "#d6ac60", "#fff1d0"]),
-            text(0, c - S * 0.04, S, 28, "%s", ["[DAY]"], size=26, color="#ece2cd"),
-            text(0, c + S * 0.035, S, 22, "%s", ["[DAY_OF_WEEK_S]"], size=14, color="#8d93a3", letter_spacing=0.2),
+            text(0, c - 8 - 26, S, 52, "%s", ["[DAY]"], size=34, color="#ece2cd"),
+            text(0, c + 32 - 15, S, 30, "%s", ["[DAY_OF_WEEK_S]"], size=20, color="#8d93a3", letter_spacing=0.2),
         ], "active"),
         group("ambient", S, [
             rotating("minutes_aod", S, a_m),

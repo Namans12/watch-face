@@ -91,14 +91,14 @@ def build(S):
     mw = S * 0.5
     mx = S * 0.84 - mw  # right edge of the minutes at 0.84 S
     my = S * 0.79 - b  # digit baseline at 0.79 S
-    colx, coly = S * 0.17, S * 0.66
+    colx, coly = S * 0.2, S * 0.665
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S), *hours,
             tinted_time("mm", mx, my, mw, size, "sm", size, cfg(0)),
-            text(colx, coly, S * 0.22, 20, "%s", ["[DAY_OF_WEEK_S]"], size=14, color="#ffffff", align="START", letter_spacing=0.2),
-            text(colx, coly + 20, S * 0.22, 28, "%s", ["[DAY]"], size=22, color="#ffffff", align="START", weight="BOLD"),
-            text(colx, coly + 50, S * 0.22, 20, "%s%%", ["[BATTERY_PERCENT]"], size=14, color="#ffffff", align="START"),
+            text(colx, coly + 13 - 17, S * 0.3, 33, "%s", ["[DAY_OF_WEEK_S]"], size=22, color="#ffffff", align="START", letter_spacing=0.2),
+            text(colx, coly + 43 - 26, S * 0.3, 51, "%s", ["[DAY]"], size=34, color="#ffffff", align="START", weight="BOLD"),
+            text(colx, coly + 73 - 17, S * 0.3, 33, "%s%%", ["[BATTERY_PERCENT]"], size=22, color="#ffffff", align="START"),
         ], "active"),
         group("ambient", S, [
             *hours_aod,

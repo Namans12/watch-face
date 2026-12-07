@@ -108,17 +108,17 @@ def build(S):
     aod.alpha_composite(down(al, S))
     imgs["aod"] = aod
 
-    di, dx, size, t, b = digit_font("bt", "Fraunces", S * 0.13, wght=320, colour="#fff4ee", to="#ffc2d6", opsz=72, soft=100)
-    da, dax, sa, _, _ = digit_font("ba", "Fraunces", S * 0.13, wght=260, colour="#8d7f92", opsz=72, soft=100)
+    di, dx, size, t, b = digit_font("bt", "Fraunces", S * 0.15, wght=320, colour="#fff4ee", to="#ffc2d6", opsz=72, soft=100)
+    da, dax, sa, _, _ = digit_font("ba", "Fraunces", S * 0.15, wght=260, colour="#8d7f92", opsz=72, soft=100)
     imgs.update(di)
     imgs.update(da)
-    ty = c - (t + b) / 2 - S * 0.022
+    ty = c - (t + b) / 2 - S * 0.03
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S), *halo_parts, *lit_parts,
             arc(S, c, c, S * 0.465, S * 0.008, 0, "[MINUTE] * 6 + [SECOND] * 0.1", gradient=["#ff8a6b", "#ec4f9b", "#7d5cff", "#ffb3c8"]),
             time_text("h:mm", 0, ty, S, size, "bt", size),
-            text(0, ty + b + S * 0.006, S, 22, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=14, color="#e7a9c6", letter_spacing=0.16),
+            text(0, ty + b + S * 0.004, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#e7a9c6", letter_spacing=0.16),
         ], "active"),
         group("ambient", S, [
             full_image("aod", S),

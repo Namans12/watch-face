@@ -111,11 +111,11 @@ def build(S):
     aod.alpha_composite(down(lay, S))
     imgs["bg_aod"] = aod.convert("RGB")
 
-    di, dx, size, t, b = digit_font("au", "Outfit", S * 0.25, wght=170, colour="#f4fffb", to="#9fe6ff")
-    da, dax, sa, _, _ = digit_font("aa", "Outfit", S * 0.25, wght=150, colour="#6f8f92")
+    di, dx, size, t, b = digit_font("au", "Outfit", S * 0.335, wght=300, colour="#f4fffb", to="#9fe6ff")
+    da, dax, sa, _, _ = digit_font("aa", "Outfit", S * 0.335, wght=220, colour="#6f8f92")
     imgs.update(di)
     imgs.update(da)
-    ty = S * 0.37 - (t + b) / 2
+    ty = S * 0.385 - (t + b) / 2
 
     def layer(name, res, kx, ky):
         return (f'<Group name="{name}" x="{-pad}" y="0" width="{W}" height="{S}">'
@@ -127,9 +127,9 @@ def build(S):
             full_image("bg", S),
             layer("far", "far", 0.3, 0.1), layer("mid", "mid", 0.6, 0.2), layer("near", "near", 1.0, 0.3),
             full_image("land", S),
-            text(0, ty + t - S * 0.075, S, 24, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#a8e8dc", letter_spacing=0.2),
+            text(0, ty + t - S * 0.12, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#a8e8dc", letter_spacing=0.2),
             time_text("h:mm", 0, ty, S, size, "au", size),
-            text(0, S * 0.865, S, 22, "%s%%", ["[BATTERY_PERCENT]"], size=14, color="#6fb5a8"),
+            text(0, S * 0.765, S, 34, "%s%%", ["[BATTERY_PERCENT]"], size=23, color="#8fd3c4", weight="MEDIUM"),
         ], "active"),
         group("ambient", S, [full_image("bg_aod", S), time_text("h:mm", 0, ty, S, sa, "aa", sa)], "ambient"),
     ])

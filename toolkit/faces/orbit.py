@@ -1,7 +1,8 @@
 """Orbit: no hands. The time is the sun at the centre; the hour is a ringed gas giant on
 the inner orbit, the minute a blue world with clouds outside it, and the seconds a small
-white moon gliding round the rim. Every body is lit from the centre, so the day side
-always faces the sun as it travels."""
+white moon gliding round the rim. Every body is lit mostly by the viewer with a soft
+bias toward the centre sun (so the gentle terminator always faces the sun as it travels)
+and drawn as a complete, crisp sphere with a thin atmospheric rim."""
 import random
 from faces.lib import *
 
@@ -37,33 +38,86 @@ def earth_surface(nx, ny, nz):
     return tuple(lerp(base[i], 250, u * 0.85) for i in range(3))
 
 
+MOON_CRATERS = [(-0.35, -0.3, 0.2, 0.34), (0.38, 0.12, 0.26, 0.3), (-0.1, 0.5, 0.15, 0.26), (0.1, -0.55, 0.14, 0.22), (-0.55, 0.2, 0.12, 0.2)]
+
+
 def moon_surface(nx, ny, nz):
-    v = 0.78 + 0.3 * fbm3(nx * 4, ny * 4, nz * 4, 3, seed=5)
-    return (232 * v, 234 * v, 244 * v)
+    v = 0.84 + 0.24 * fbm3(nx * 4, ny * 4, nz * 4, 3, seed=5)
+    for cx, cy, cr, dark in MOON_CRATERS:  # a few soft maria and craters, bright rims
+        q = math.hypot(nx - cx, ny - cy) / cr
+        if q < 1:
+            v *= 1 - dark * (1 - q * q)
+        elif q < 1.25:
+            v *= 1 + 0.08 * (1 - (q - 1) / 0.25)
+    return (236 * v, 236 * v, 244 * v)
 
 
-def ringed(radius, k=4):
-    """Gas giant with a tilted ring: back half of the ring, planet, front half."""
-    planet = sphere(radius, giant_surface, atmo="#ffd9a0", atmo_w=0.12)
-    W = int(radius * 5.2)
+def smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def orb(radius, surface, atmo, rim=0.5, amb=0.4, halo=0.5, halo_w=0.16, light=(0.0, 0.5, 0.86), k=6):
+    """A complete, crisp sphere as an RGBA sprite (sprite frame: y down = toward the watch centre).
+    Light is mostly from the viewer with a soft bias toward the centre, so only a gentle
+    terminator remains on the far limb; a thin atmosphere hugs the whole limb."""
+    R = radius * k
+    pad = R * halo_w + 2 * k
+    N = int(2 * (R + pad)) + 1
+    c = N / 2
+    ll = math.sqrt(sum(v * v for v in light))
+    L = tuple(v / ll for v in light)
+    ac = hexrgb(atmo)
+    im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(N):
+        dy = (y + 0.5 - c) / R
+        for x in range(N):
+            dx = (x + 0.5 - c) / R
+            dd = dx * dx + dy * dy
+            d = math.sqrt(dd)
+            if d <= 1.0 + 1.0 / R:
+                z = math.sqrt(max(0.0, 1 - min(1.0, dd)))
+                lam = dx * L[0] + dy * L[1] + z * L[2]
+                lit = amb + (1 - amb) * smooth((lam + 0.25) / 1.25) ** 0.7
+                r, g, b = surface(dx, dy, z)
+                r, g, b = r * lit, g * lit, b * lit
+                fr = (1 - z) ** 2.6 * rim * (0.55 + 0.45 * smooth(lam + 0.6))
+                r, g, b = r + (ac[0] - r) * fr, g + (ac[1] - g) * fr, b + (ac[2] - b) * fr
+                a = max(0.0, min(1.0, (1 - d) * R + 0.5))
+                px[x, y] = (int(min(255, r)), int(min(255, g)), int(min(255, b)), int(255 * a))
+            elif d < 1 + halo_w:
+                t = (1 - (d - 1) / halo_w) ** 2.4 * (0.45 + 0.55 * smooth((dx * L[0] + dy * L[1]) / d + 0.5))
+                px[x, y] = ac + (int(255 * halo * t),)
+    return im.convert("RGBa").resize((max(1, round(N / k)),) * 2, Image.LANCZOS).convert("RGBA")
+
+
+def ringed(radius, k=5):
+    """Gas giant with a tilted ring: back half of the ring behind the planet, front half over it."""
+    planet = orb(radius, giant_surface, "#ffd9a0", rim=0.45, amb=0.36)
+    W = int(radius * 5.4) // 2 * 2
     ring = Image.new("RGBA", (W * k, W * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(ring)
     cx = cy = W * k / 2
-    bands = [(2.35, 2.2, 90), (2.18, 1.98, 170), (1.96, 1.9, 40), (1.88, 1.62, 140), (1.6, 1.45, 70)]
-    for ro, ri, a in bands:
-        for rr, col in ((ro, (236, 214, 176, a)), (ri, (0, 0, 0, 0))):
-            ax, by = rr * radius * k, rr * radius * k * 0.26
-            d.ellipse([cx - ax, cy - by, cx + ax, cy + by], fill=col)
+    sq = 0.3  # ring ellipse squash (viewing angle)
+    # (outer, inner, rgba): C ring, B ring, Cassini gap, A ring
+    bands = [(2.34, 2.16, (232, 206, 164, 120)), (2.12, 1.78, (246, 226, 188, 235)),
+             (1.78, 1.68, (236, 212, 172, 70)), (1.70, 1.42, (222, 190, 144, 190))]
+    for ro, ri, col in bands:
+        for rr, cc in ((ro, col), (ri, (0, 0, 0, 0))):
+            ax, by = rr * radius * k, rr * radius * k * sq
+            d.ellipse([cx - ax, cy - by, cx + ax, cy + by], fill=cc)
     back = ring.copy()
     ImageDraw.Draw(back).rectangle([0, cy, W * k, W * k], fill=(0, 0, 0, 0))
     front = ring.copy()
     ImageDraw.Draw(front).rectangle([0, 0, W * k, cy], fill=(0, 0, 0, 0))
-    # planet's shadow falls on the far side of the ring (light comes from below)
-    sh = ImageDraw.Draw(back)
-    sh.rectangle([cx - radius * k * 0.95, 0, cx + radius * k * 0.95, cy], fill=(0, 0, 0, 0))
-    tilt = -16
-    back = back.rotate(tilt, resample=Image.BICUBIC).convert("RGBa").resize((W, W), Image.LANCZOS).convert("RGBA")
-    front = front.rotate(tilt, resample=Image.BICUBIC).convert("RGBa").resize((W, W), Image.LANCZOS).convert("RGBA")
+    tilt = -18
+
+    def fin(im):
+        return im.rotate(tilt, resample=Image.BICUBIC).convert("RGBa").resize((W, W), Image.LANCZOS).convert("RGBA")
+    back, front = fin(back), fin(front)
+    # the back ring sits in the planet's shadow-side glow; dim it a little so the planet reads in front
+    back.putalpha(back.getchannel("A").point(lambda v: int(v * 0.8)))
     out = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     out.alpha_composite(back)
     out.alpha_composite(planet, ((W - planet.width) // 2, (W - planet.height) // 2))
@@ -71,33 +125,31 @@ def ringed(radius, k=4):
     return out
 
 
-def trail(S, r_orbit, tail_deg, tail_w, col, peak=150):
-    """Fading orbit trail behind a body sitting at 12 (counter-clockwise behind it)."""
+def trail(S, r_orbit, gap_px, tail_deg, tail_w, col, peak=150):
+    """Fading orbit trail behind a body sitting at 12 (counter-clockwise), starting gap_px behind it."""
     k = SS
     im, d = canvas(S, k)
     c = S / 2
-    steps = 90
+    steps = 60
+    off = math.degrees(gap_px / r_orbit)
     box = [(c - r_orbit) * k, (c - r_orbit) * k, (c + r_orbit) * k, (c + r_orbit) * k]
     for i in range(steps):
-        a0, a1 = -tail_deg * (i + 1) / steps, -tail_deg * i / steps
-        alpha = int(peak * (1 - i / steps) ** 2.2)
-        d.arc(box, a0 - 90, a1 - 90, fill=hexrgb(col) + (alpha,), width=max(1, int(tail_w * k * (1 - i / steps * 0.6))))
+        a0, a1 = -off - tail_deg * (i + 1) / steps, -off - tail_deg * i / steps
+        alpha = int(peak * (1 - i / steps) ** 2.0)
+        d.arc(box, a0 - 90, a1 - 90, fill=hexrgb(col) + (alpha,), width=max(1, int(tail_w * k * (1 - i / steps * 0.5))))
     return down(im, S)
 
 
-def body_hand(S, r_orbit, sprite, tail_deg, tail_w, tail_col, halo=0.0):
+def body_hand(S, r_orbit, sprite, gap_px, tail_deg, tail_w, tail_col, peak=150):
     c = S / 2
-    out = trail(S, r_orbit, tail_deg, tail_w, tail_col)
-    lay = place(S, sprite, c, c - r_orbit)
-    if halo:
-        lay = glow(lay, halo, 0.9)
-    out.alpha_composite(lay)
+    out = trail(S, r_orbit, gap_px, tail_deg, tail_w, tail_col, peak)
+    out.alpha_composite(place(S, sprite, c, c - r_orbit))
     return out
 
 
 def build(S):
     c = S / 2
-    rh, rm, rs = S * 0.29, S * 0.405, S * 0.468
+    rh, rm, rs = S * 0.30, S * 0.405, S * 0.46
     imgs = {}
 
     def space(x, y):
@@ -132,9 +184,11 @@ def build(S):
     bg.alpha_composite(down(st, S))
     imgs["bg"] = bg.convert("RGB")
 
-    imgs["hour"] = body_hand(S, rh, ringed(S * 0.038), 60, S * 0.01, "#ffab6b")
-    imgs["minute"] = body_hand(S, rm, sphere(S * 0.03, earth_surface, atmo="#7cc8ff", atmo_w=0.3), 75, S * 0.007, "#6fc8ff")
-    imgs["second"] = body_hand(S, rs, sphere(S * 0.015, moon_surface, atmo="#ffffff", atmo_w=0.5), 90, S * 0.004, "#ffffff", halo=S * 0.01)
+    rg, re_, rmn = S * 0.046, S * 0.037, S * 0.02
+    imgs["hour"] = body_hand(S, rh, ringed(rg), rg * 2.5, 50, S * 0.009, "#ffab6b", 120)
+    imgs["minute"] = body_hand(S, rm, orb(re_, earth_surface, "#8fd2ff", rim=0.6, amb=0.34), re_ + 2, 65, S * 0.007, "#6fc8ff", 110)
+    moon = orb(rmn, moon_surface, "#ffffff", rim=0.3, amb=0.45, halo=0.35, halo_w=0.35)
+    imgs["second"] = body_hand(S, rs, moon, rmn + 2, 26, S * 0.004, "#ffffff", 90)
 
     ai = Image.new("RGBA", (S, S), (0, 0, 0, 255))
     ad = ImageDraw.Draw(ai)
@@ -150,8 +204,15 @@ def build(S):
     imgs["hour_aod"] = ring_dot(rh, S * 0.03, "#c08a6a")
     imgs["minute_aod"] = ring_dot(rm, S * 0.02, "#7a9ac8")
 
-    di, dx, size, t, b = digit_font("ot", "Outfit", S * 0.17, wght=280, colour="#fffaf0", to="#ffbf7a")
-    da, dax, sa, _, _ = digit_font("oa", "Outfit", S * 0.17, wght=200, colour="#8a8070")
+    TF, TW, PAD = "SpaceGrotesk", 400, 5  # a touch of extra tracking via glyph padding
+    f = font(TF, S * 0.17, wght=TW)
+    _, t, _, b = f.getbbox("0123456789")
+    di, dx, h = bitmap_font("ot", "0123456789:", f, hexrgb("#fff3dc"), pad=PAD,
+                            fill_fn=lambda w, hh: vgrad(w, hh, t, b, "#fff1d2", "#c9c3ff"))
+    di = {k: glow(v, S * 0.008, 0.45) for k, v in di.items()}
+    fa = font(TF, S * 0.17, wght=300)
+    da, dax, _ = bitmap_font("oa", "0123456789:", fa, hexrgb("#8a8070"), pad=PAD)
+    size = sa = h
     imgs.update(di)
     imgs.update(da)
     ty = c - (t + b) / 2
@@ -159,8 +220,8 @@ def build(S):
         group("active", S, [
             full_image("bg", S),
             time_text("h:mm", 0, ty, S, size, "ot", size),
-            text(0, ty + b + S * 0.012, S, 26, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#e3c79c", letter_spacing=0.16),
-            text(0, ty + t - S * 0.07, S, 24, "%s%%", ["[BATTERY_PERCENT]"], size=14, color="#a08a6a"),
+            text(0, ty + b + S * 0.03 - 4, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#e3c79c", letter_spacing=0.16),
+            text(0, ty + t - S * 0.105 - 3, S, 33, "%s%%", ["[BATTERY_PERCENT]"], size=22, color="#a08a6a"),
             hands(S, "hour", "minute"), full_image("second", S, SECOND_GLIDE),
         ], "active"),
         group("ambient", S, [

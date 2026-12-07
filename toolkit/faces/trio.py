@@ -31,19 +31,19 @@ def build(S):
             gp[x, y] = int(70 * max(0.0, 1 - dd) ** 2)
     imgs["glow"] = tint(gl, (255, 255, 255))
 
-    di, dx, size, t, b = digit_font("tr", "SpaceGrotesk", S * 0.22, wght=600, colour="#ffffff", to="#e9ecf2")
-    da, dax, sa, _, _ = digit_font("ta", "SpaceGrotesk", S * 0.22, wght=300, colour="#8a8f99")
+    di, dx, size, t, b = digit_font("tr", "SpaceGrotesk", S * 0.25, wght=600, colour="#ffffff", to="#e9ecf2")
+    da, dax, sa, _, _ = digit_font("ta", "SpaceGrotesk", S * 0.25, wght=300, colour="#8a8f99")
     imgs.update(di)
     imgs.update(da)
-    ty = S * 0.37 - (t + b) / 2
-    D, yy = S * 0.2, S * 0.7
+    ty = S * 0.385 - (t + b) / 2
+    D, yy = S * 0.235, S * 0.72
     slots = [ring_slot(i + 1, S * x, yy, D, prov, f"slot_{i}", cfg(0), "#ffffff", cfg(2), sub=cfg(1))
-             for i, (x, prov) in enumerate(((0.27, "WATCH_BATTERY"), (0.5, "STEP_COUNT"), (0.73, "HEART_RATE")))]
+             for i, (x, prov) in enumerate(((0.25, "WATCH_BATTERY"), (0.5, "STEP_COUNT"), (0.75, "HEART_RATE")))]
     bead = round(S * 0.008)
     sec = (f'<PartDraw x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">{SECOND_GLIDE}'
            f'<Ellipse x="{round(c - bead)}" y="{round(c - S * 0.475 - bead)}" width="{2 * bead}" height="{2 * bead}"><Fill color="{cfg(0)}"/></Ellipse></PartDraw>')
-    date = (f'<PartText x="0" y="{round(ty + t - S * 0.085)}" width="{S}" height="26" tintColor="{cfg(1)}">'
-            f'<Text align="CENTER"><Font family="SYNC_TO_DEVICE" size="16" color="#ffffffff" weight="MEDIUM" letterSpacing="0.18">'
+    date = (f'<PartText x="0" y="{round(ty + t - S * 0.115)}" width="{S}" height="36" tintColor="{cfg(1)}">'
+            f'<Text align="CENTER"><Font family="SYNC_TO_DEVICE" size="22" color="#ffffffff" weight="MEDIUM">'
             f'<Template>%s %s<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[DAY]"/></Template></Font></Text></PartText>')
     configs, strings = theme_config(THEMES)
     strings.update({"slot_0": "Left", "slot_1": "Centre", "slot_2": "Right"})

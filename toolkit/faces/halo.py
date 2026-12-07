@@ -46,18 +46,18 @@ def build(S):
     bg.alpha_composite(down(trk, S))
     imgs["bg"] = bg.convert("RGB")
 
-    di, dx, size, t, b = digit_font("hl", "Fraunces", S * 0.2, wght=300, colour="#fff3e3", to="#f2b8c8", opsz=72, soft=50)
-    da, dax, sa, _, _ = digit_font("ha", "Fraunces", S * 0.2, wght=250, colour="#8a8296", opsz=72, soft=50)
+    di, dx, size, t, b = digit_font("hl", "Fraunces", S * 0.26, wght=300, colour="#fff3e3", to="#f2b8c8", opsz=72, soft=50)
+    da, dax, sa, _, _ = digit_font("ha", "Fraunces", S * 0.26, wght=250, colour="#8a8296", opsz=72, soft=50)
     imgs.update(di)
     imgs.update(da)
-    ty = c - (t + b) / 2 - S * 0.02
+    ty = c - (t + b) / 2 - S * 0.04
     ar = S * 0.385
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
             arc(S, c, c, ar, S * 0.006, 0, "[MINUTE] * 6 + [SECOND] * 0.1", gradient=["#5b3a8f", "#c08cff", "#ffd2e0"]),
             time_text("h:mm", 0, ty, S, size, "hl", size),
-            text(0, ty + b + S * 0.015, S, 26, "%s  %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=17, color="#b9a3d6", letter_spacing=0.14),
+            text(0, ty + b + S * 0.012, S, 36, "%s  %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#b9a3d6", letter_spacing=0.14),
             hands(S, second="halo", smooth_second=SMOOTH),
         ], "active"),
         group("ambient", S, [

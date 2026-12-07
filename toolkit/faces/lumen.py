@@ -59,7 +59,7 @@ def build(S):
     imgs["indices"] = glow(down(lay, S), 1.5, 0.5)
     # date window at six
     win, wd = canvas(S)
-    bw, bh = S * 0.085, S * 0.07
+    bw, bh = S * 0.115, S * 0.095
     wx, wy = c - bw / 2, S * 0.83 - bh / 2
     wd.rounded_rectangle([wx * SS, wy * SS, (wx + bw) * SS, (wy + bh) * SS], radius=3 * SS, fill=(245, 242, 236, 255), outline=(200, 204, 212, 255), width=int(1.4 * SS))
     imgs["window"] = down(win, S)
@@ -91,10 +91,10 @@ def build(S):
         ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(120, 124, 135, 255), width=int(1.5 * SS))
     imgs["aod"] = down(ai, S)
 
-    D = S * 0.2
-    slots = [ring_slot(1, S * 0.29, c, D, "WATCH_BATTERY", "slot_left", cfg(1), "#ffffff", cfg(2), sub="#e6e8ee", thick=round(S * 0.008)),
-             ring_slot(2, S * 0.71, c, D, "STEP_COUNT", "slot_right", cfg(1), "#ffffff", cfg(2), sub="#e6e8ee", thick=round(S * 0.008))]
-    date = text(c - S * 0.0425, S * 0.83 - S * 0.035, S * 0.085, S * 0.07, "%s", ["[DAY]"], size=15, color="#1d2230", weight="BOLD")
+    D = S * 0.245
+    slots = [ring_slot(1, S * 0.275, c, D, "WATCH_BATTERY", "slot_left", cfg(1), "#ffffff", cfg(2), sub="#e6e8ee", thick=round(S * 0.011)),
+             ring_slot(2, S * 0.725, c, D, "STEP_COUNT", "slot_right", cfg(1), "#ffffff", cfg(2), sub="#e6e8ee", thick=round(S * 0.011))]
+    date = text(c - S * 0.0575, S * 0.83 - S * 0.0475, S * 0.115, S * 0.095, "%s", ["[DAY]"], size=23, color="#1d2230", weight="BOLD")
     configs, strings = theme_config(THEMES, label="Dial")
     strings.update({"slot_left": "Left sub-dial", "slot_right": "Right sub-dial"})
     dial = part_image("dial", 0, 0, S, S).replace("<PartImage ", f'<PartImage tintColor="{cfg(0)}" ', 1)

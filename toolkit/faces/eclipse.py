@@ -13,7 +13,7 @@ CORONA = [(0, "#fffaf0"), (0.08, "#ffe9c4"), (0.25, "#f2b880"), (0.55, "#9a4f5a"
 
 def build(S):
     c = S / 2
-    R = S * 0.2  # moon radius
+    R = S * 0.225  # moon radius
     imgs = {}
 
     rnd = random.Random(21)
@@ -119,18 +119,18 @@ def build(S):
     d.line([c * SS, (c - R - S * 0.02) * SS, c * SS, (c - R - S * 0.13) * SS], fill=(150, 110, 80, 255), width=int(1.6 * SS))
     imgs["hour_aod"] = down(hl2, S)
 
-    di, dx, size, t, b = digit_font("ec", "Fraunces", S * 0.1, wght=300, colour="#f6e9d6", to="#d9a878", opsz=72, soft=40)
-    da, dax, sa, _, _ = digit_font("ea", "Fraunces", S * 0.1, wght=250, colour="#857a6c", opsz=72, soft=40)
+    di, dx, size, t, b = digit_font("ec", "Fraunces", S * 0.14, wght=300, colour="#f6e9d6", to="#d9a878", opsz=72, soft=40)
+    da, dax, sa, _, _ = digit_font("ea", "Fraunces", S * 0.14, wght=250, colour="#857a6c", opsz=72, soft=40)
     imgs.update(di)
     imgs.update(da)
-    ty = c - (t + b) / 2 - S * 0.012
+    ty = c - (t + b) / 2 - S * 0.03
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
             hands(S, "hour", None),
             rotating("minute", S, "([MINUTE] + [SECOND] / 60) * 6"),
             time_text("h:mm", 0, ty, S, size, "ec", size),
-            text(0, ty + b + S * 0.008, S, 20, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=12, color="#a8927a", letter_spacing=0.2),
+            text(0, ty + b + S * 0.006, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#a8927a", letter_spacing=0.2),
         ], "active"),
         group("ambient", S, [
             full_image("bg_aod", S),

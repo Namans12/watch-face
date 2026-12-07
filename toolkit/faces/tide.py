@@ -44,8 +44,8 @@ def build(S):
     d.line([S * 0.12 * SS, 2 * SS, S * 0.88 * SS, 2 * SS], fill=(90, 160, 170, 255), width=int(1.5 * SS))
     imgs["level_aod"] = down(lvl, S)
 
-    di, dx, size, t, b = digit_font("td", "Outfit", S * 0.25, wght=250, colour="#ffffff", to="#e6fbff")
-    da, dax, sa, _, _ = digit_font("ta", "Outfit", S * 0.25, wght=200, colour="#8a95a3")
+    di, dx, size, t, b = digit_font("td", "Outfit", S * 0.28, wght=250, colour="#ffffff", to="#e6fbff")
+    da, dax, sa, _, _ = digit_font("ta", "Outfit", S * 0.28, wght=200, colour="#8a95a3")
     imgs.update(di)
     imgs.update(da)
     ty = c - (t + b) / 2 - S * 0.03
@@ -56,8 +56,8 @@ def build(S):
             full_image("bg", S),
             part_image("sea", 0, S, S, S * 2, inner=f'<Transform target="y" value="{lvl_expr}"/>'),
             time_text("h:mm", 0, ty, S, size, "td", size),
-            text(0, S * 0.15, S, 24, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#9fc4d6", letter_spacing=0.16),
-            text(0, S * 0.8, S, 24, "%s%%", ["[BATTERY_PERCENT]"], size=15, color="#d8fbff"),
+            text(0, S * 0.18 - 17, S, 33, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=22, color="#9fc4d6", letter_spacing=0.16),
+            text(0, S * 0.735 - 16, S, 32, "%s%%", ["[BATTERY_PERCENT]"], size=21, color="#d8fbff"),
         ], "active"),
         group("ambient", S, [
             part_image("level_aod", 0, S, S, S, inner=f'<Transform target="y" value="{lvl_aod}"/>'),

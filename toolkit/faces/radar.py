@@ -99,25 +99,24 @@ def build(S):
     imgs["hour_aod"] = dot(rh, S * 0.013, (90, 170, 110))
     imgs["minute_aod"] = dot(rm, S * 0.009, (90, 170, 110))
 
-    di, dx, size, t, b = digit_font("rd", "SpaceGrotesk", S * 0.085, wght=400, colour="#d8ffe4", to="#7dffb0")
-    da, dax, sa, _, _ = digit_font("ra", "SpaceGrotesk", S * 0.085, wght=300, colour="#4f7f5e")
+    di, dx, size, t, b = digit_font("rd", "SpaceGrotesk", S * 0.115, wght=400, colour="#d8ffe4", to="#7dffb0")
+    da, dax, sa, _, _ = digit_font("ra", "SpaceGrotesk", S * 0.115, wght=300, colour="#4f7f5e")
     imgs.update(di)
     imgs.update(da)
-    ty = S * 0.665 - (t + b) / 2
-    ry = S * 0.6  # readout plate
+    ty = c - S * 0.028 - (t + b) / 2
+    ry = c - S * 0.1  # readout plate, centred inside the hour ring
     plate, d = canvas(S)
-    d.rounded_rectangle([(c - S * 0.155) * SS, ry * SS, (c + S * 0.155) * SS, (ry + S * 0.135) * SS], radius=S * 0.02 * SS,
+    d.rounded_rectangle([(c - S * 0.185) * SS, ry * SS, (c + S * 0.185) * SS, (ry + S * 0.2) * SS], radius=S * 0.03 * SS,
                         fill=(2, 14, 7, 210), outline=PHOS + (70,), width=SS)
     imgs["plate"] = down(plate, S)
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
-            hands(S, "hour", "minute"),
             full_image("sweep", S, SECOND_GLIDE),
             full_image("plate", S),
+            hands(S, "hour", "minute"),
             time_text("h:mm", 0, ty, S, size, "rd", size),
-            text(0, ty + b + S * 0.0, S, 18, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=11, color="#5fcf88", letter_spacing=0.25),
-            text(0, S * 0.29, S, 18, "%s%%", ["[BATTERY_PERCENT]"], size=11, color="#4faa70", letter_spacing=0.15),
+            text(0, ty + b + S * 0.012, S, 30, "%s %s  %s%%", ["[DAY_OF_WEEK_S]", "[DAY]", "[BATTERY_PERCENT]"], size=20, color="#5fcf88", letter_spacing=0.1),
         ], "active"),
         group("ambient", S, [
             full_image("bg_aod", S),

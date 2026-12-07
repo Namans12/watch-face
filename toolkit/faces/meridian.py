@@ -58,11 +58,11 @@ def build(S):
     imgs["disc_aod"] = ai
     imgs["bg"] = Image.new("RGB", (S, S), (0, 0, 0))
 
-    di, dx, size, t, b = digit_font("md", "Outfit", S * 0.15, wght=200, colour="#ffffff", to="#cfd8ff")
-    da, dax, sa, _, _ = digit_font("ma", "Outfit", S * 0.15, wght=150, colour="#8c90a6")
+    di, dx, size, t, b = digit_font("md", "Outfit", S * 0.19, wght=200, colour="#ffffff", to="#cfd8ff")
+    da, dax, sa, _, _ = digit_font("ma", "Outfit", S * 0.19, wght=150, colour="#8c90a6")
     imgs.update(di)
     imgs.update(da)
-    ty = c - (t + b) / 2
+    ty = c - (t + b) / 2 - S * 0.035
     angle = "0 - [HOUR_0_23_MINUTE] * 15"
     scene = "\n    ".join([
         group("active", S, [
@@ -70,7 +70,7 @@ def build(S):
             rotating("disc", S, angle),
             full_image("meridian", S),
             time_text("hh:mm", 0, ty, S, size, "md", size, hour_format="24"),
-            text(0, ty + b + S * 0.012, S, 24, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=16, color="#9aa6cf", letter_spacing=0.12),
+            text(0, ty + b + S * 0.01, S, 33, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=22, color="#9aa6cf", letter_spacing=0.12),
         ], "active"),
         group("ambient", S, [
             rotating("disc_aod", S, angle),

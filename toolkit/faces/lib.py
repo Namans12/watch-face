@@ -263,12 +263,18 @@ def arc(S, cx, cy, r, thick, start, end_expr, color="#ffffff", gradient=None, ca
 def text(x, y, w, h, template, params=(), size=20, color="#ffffff", family="SYNC_TO_DEVICE", align="CENTER",
          weight="NORMAL", letter_spacing=None, alpha=255, name=None, bitmap=False):
     p = "".join(f'<Parameter expression="{xml_escape(e)}"/>' for e in params)
-    ls = f' letterSpacing="{letter_spacing:g}"' if letter_spacing is not None else ""
+    # letterSpacing is ignored on purpose: Samsung's runtime clips the left edge of the first glyph
+    # of a spaced system-font string ("Mon" showed as a cut "M"). The argument stays so faces don't change.
+    ls = ""
     wt = f' weight="{weight}"' if family == "SYNC_TO_DEVICE" else ""
     nm = f' name="{name}"' if name else ""
     tag = "BitmapFont" if bitmap else "Font"
     if bitmap:
         wt = ls = ""
+    if not bitmap and h < size * 1.5:
+        # The watch's system font (SamsungOne) needs ~1.5x its size in line height; a tighter box
+        # clips ascenders/descenders on the device even though the mock looks fine. Grow about the centre.
+        y, h = y - (size * 1.5 - h) / 2, size * 1.5
     return (f'<PartText{nm} x="{round(x)}" y="{round(y)}" width="{round(w)}" height="{round(h)}" alpha="{alpha}">'
             f'<Text align="{align}"><{tag} family="{family}" size="{size:g}" color="{argb(color)}"{wt}{ls}>'
             f'<Template>{xml_escape(template)}{p}</Template></{tag}></Text></PartText>')
@@ -415,25 +421,28 @@ def _slot_icon(x, y, s, col):
 
 def _slot_body(D, fg, sub):
     """Icon over value (or whichever of the two the provider sends), centred in a D x D slot."""
-    ic, ts = D * 0.27, D * 0.2
+    # Text boxes are ~1.55x the font size: SamsungOne clips in anything tighter on the watch.
+    ic, ts = D * 0.25, D * 0.23
     has_i = "[COMPLICATION.MONOCHROMATIC_IMAGE] != null"
     has_t = "[COMPLICATION.TEXT] != null"
     both = xml_escape(f"{has_i} && {has_t}")
     return (f'<Condition><Expressions>'
             f'<Expression name="both">{both}</Expression>'
             f'<Expression name="icon">{xml_escape(has_i)}</Expression></Expressions>'
-            f'<Compare expression="both">{_slot_icon((D - ic) / 2, D * 0.2, ic, sub)}'
-            f'{_slot_text(D * 0.12, D * 0.5, D * 0.76, D * 0.27, "[COMPLICATION.TEXT]", ts, fg, "MEDIUM")}</Compare>'
-            f'<Compare expression="icon">{_slot_icon((D - D * 0.4) / 2, D * 0.3, D * 0.4, fg)}</Compare>'
-            f'<Default>{_slot_text(D * 0.1, D * 0.36, D * 0.8, D * 0.28, "[COMPLICATION.TEXT]", ts * 1.1, fg, "MEDIUM")}</Default>'
+            f'<Compare expression="both">{_slot_icon((D - ic) / 2, D * 0.17, ic, sub)}'
+            f'{_slot_text(D * 0.08, D * 0.42, D * 0.84, D * 0.36, "[COMPLICATION.TEXT]", ts, fg, "MEDIUM")}</Compare>'
+            f'<Compare expression="icon">{_slot_icon((D - D * 0.42) / 2, D * 0.29, D * 0.42, fg)}</Compare>'
+            f'<Default>{_slot_text(D * 0.08, D * 0.29, D * 0.84, D * 0.42, "[COMPLICATION.TEXT]", D * 0.27, fg, "MEDIUM")}</Default>'
             f'</Condition>')
 
 
-def ring_slot(sid, cx, cy, D, default, label, accent, fg, track, sub=None, thick=None, start=-140, span=280):
+def ring_slot(sid, cx, cy, D, default, label, accent, fg, track, sub=None, thick=None, start=-140, span=280, backdrop=None):
     """Must sit directly under <Scene> (WFF forbids slots inside a Group); hidden in AOD.
     A customisable round complication: the wearer picks any provider (battery, steps,
     heart rate, weather...). Ranged/goal data fills a ring that eases to each new value;
-    text-only data gets a ring with a bead that orbits once a minute."""
+    text-only data gets a ring with a bead that orbits once a minute.
+    backdrop: optional '#aarrggbb' disc behind the contents, so busy artwork (e.g. dune ridges)
+    doesn't run through the value."""
     D = round(D)
     th = thick or max(3, round(D * 0.07))
     sub = sub or fg
@@ -467,11 +476,14 @@ def ring_slot(sid, cx, cy, D, default, label, accent, fg, track, sub=None, thick
                 f'<Ellipse x="{round(c - br)}" y="{round(c - r - br)}" width="{2 * br}" height="{2 * br}"><Fill color="{_col(accent)}"/></Ellipse></PartDraw>')
 
     body = _slot_body(D, fg, sub)
+    br = round(r - th / 2)
+    lens = (f'<PartDraw x="0" y="0" width="{D}" height="{D}"><Ellipse x="{round(c - br)}" y="{round(c - br)}" width="{2 * br}" height="{2 * br}">'
+            f'<Fill color="{backdrop}"/></Ellipse></PartDraw>') if backdrop else ""
     comps = [
-        f'<Complication type="RANGED_VALUE">{track_arc()}{value_arc(rng)}{body}</Complication>',
-        f'<Complication type="GOAL_PROGRESS">{track_arc()}{value_arc(goal)}{body}</Complication>',
-        f'<Complication type="SHORT_TEXT">{orbit_bead()}{body}</Complication>',
-        f'<Complication type="MONOCHROMATIC_IMAGE">{orbit_bead()}{_slot_icon(D * 0.28, D * 0.28, D * 0.44, fg)}</Complication>',
+        f'<Complication type="RANGED_VALUE">{lens}{track_arc()}{value_arc(rng)}{body}</Complication>',
+        f'<Complication type="GOAL_PROGRESS">{lens}{track_arc()}{value_arc(goal)}{body}</Complication>',
+        f'<Complication type="SHORT_TEXT">{lens}{orbit_bead()}{body}</Complication>',
+        f'<Complication type="MONOCHROMATIC_IMAGE">{lens}{orbit_bead()}{_slot_icon(D * 0.28, D * 0.28, D * 0.44, fg)}</Complication>',
         f'<Complication type="SMALL_IMAGE"><PartImage x="{round(D * 0.15)}" y="{round(D * 0.15)}" width="{round(D * 0.7)}" height="{round(D * 0.7)}">'
         f'<Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>',
     ]

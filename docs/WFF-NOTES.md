@@ -20,7 +20,9 @@ watches. Code references are to `toolkit/faces/lib.py` unless stated.
   `digit_font()` and `bitmap_font()` produce these, and `time_text(..., bitmap=True)` and `text(..., bitmap=True)` use them.
 - Render the bitmap font at the size it will be displayed (pass the `size` that `digit_font` returns) so it is drawn 1:1.
 - Bitmap fonts allow gradients, fades and glow inside the digits, which system fonts cannot do. The `text()` helper omits letter spacing and weight for bitmap fonts.
-- System-font text uses `family="SYNC_TO_DEVICE"` with `weight` and optional `letterSpacing`.
+- System-font text uses `family="SYNC_TO_DEVICE"` with `weight`. Do not use `letterSpacing` on it: the Samsung runtime clips the left
+  edge of the first glyph (a wide capital such as the M in "Mon" shows cut). `text()` drops it. Give system text a box at least 1.5x the
+  font size tall; SamsungOne clips in anything tighter (`text()` grows short boxes about their centre).
 - Template text takes printf-style placeholders with `<Parameter expression="..."/>`, for example `"%s %s"` with `[DAY_OF_WEEK_S]` and `[DAY]`.
 
 ## Frame rate and smooth seconds
