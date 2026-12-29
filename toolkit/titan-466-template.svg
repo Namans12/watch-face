@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="466" height="466" viewBox="0 0 466 466" font-family="Inter, Roboto, Helvetica, Arial, sans-serif">
+  <title>Watch face master template, 466 round</title>
+
+  <g id="BACKGROUND" inkscape:groupmode="layer" inkscape:label="BACKGROUND">
+    <rect width="466" height="466" fill="#000000"/>
+  </g>
+
+  <g id="AOD" inkscape:groupmode="layer" inkscape:label="AOD (export separately, keep lit pixels at or below 15%)" style="display:none"></g>
+
+  <g id="ACTIVE" inkscape:groupmode="layer" inkscape:label="ACTIVE (your design goes here)"></g>
+
+  <g id="HANDS" inkscape:groupmode="layer" inkscape:label="HANDS (one frame each, pointing at 12, pivot at centre)">
+    <!-- name hand layers hour / minute / second; export each as its own full 466 PNG -->
+  </g>
+
+  <g id="GUIDES" inkscape:groupmode="layer" inkscape:label="GUIDES (lock, hide before export)">
+    <g id="zone-b-ring">
+      <path fill="#c8963e" fill-opacity=".14" fill-rule="evenodd"
+            d="M 0.0 233.0 a 233 233 0 1 0 466 0 a 233 233 0 1 0 -466 0 Z
+               M 33.0 233.0 a 200 200 0 1 0 400 0 a 200 200 0 1 0 -400 0 Z"/>
+      <path id="ringpath" fill="none" d="M 17.0 233.0 a 216 216 0 1 1 432 0"/>
+      <text font-size="10" letter-spacing="2" fill="#c8963e" fill-opacity=".8">
+        <textPath href="#ringpath" startOffset="50%" text-anchor="middle">ZONE B · DECORATION ONLY · NO TIME OR DATA</textPath>
+      </text>
+    </g>
+    <circle id="display-edge-r233" cx="233.0" cy="233.0" r="232.5" fill="none" stroke="#8a93a3" stroke-width="1"/>
+    <circle id="zone-a-edge-r200" cx="233.0" cy="233.0" r="200" fill="none" stroke="#c8963e" stroke-width="1"/>
+    <circle id="data-safe-r190" cx="233.0" cy="233.0" r="190" fill="none" stroke="#36c5f0" stroke-width="1" stroke-dasharray="5 4"/>
+    <rect id="safe-square-268" x="99.0" y="99.0" width="268" height="268" fill="none" stroke="#8a93a3" stroke-width="1" stroke-dasharray="2 4"/>
+    <g id="grid-30deg">
+      <line x1="233.0" y1="233.0" x2="233.00" y2="0.00" stroke="#36c5f0" stroke-width="1" stroke-opacity="0.7"/>
+      <line x1="233.0" y1="233.0" x2="349.50" y2="31.22" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="434.78" y2="116.50" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="466.00" y2="233.00" stroke="#36c5f0" stroke-width="1" stroke-opacity="0.7"/>
+      <line x1="233.0" y1="233.0" x2="434.78" y2="349.50" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="349.50" y2="434.78" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="233.00" y2="466.00" stroke="#36c5f0" stroke-width="1" stroke-opacity="0.7"/>
+      <line x1="233.0" y1="233.0" x2="116.50" y2="434.78" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="31.22" y2="349.50" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="0.00" y2="233.00" stroke="#36c5f0" stroke-width="1" stroke-opacity="0.7"/>
+      <line x1="233.0" y1="233.0" x2="31.22" y2="116.50" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+      <line x1="233.0" y1="233.0" x2="116.50" y2="31.22" stroke="#36c5f0" stroke-width="0.6" stroke-opacity="0.35"/>
+    </g>
+    <g id="hour-positions">
+      <text x="233.0" y="59.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">12</text>
+      <text x="322.0" y="82.8" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">1</text>
+      <text x="387.2" y="148.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">2</text>
+      <text x="411.0" y="237.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">3</text>
+      <text x="387.2" y="326.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">4</text>
+      <text x="322.0" y="391.2" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">5</text>
+      <text x="233.0" y="415.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">6</text>
+      <text x="144.0" y="391.2" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">7</text>
+      <text x="78.8" y="326.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">8</text>
+      <text x="55.0" y="237.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">9</text>
+      <text x="78.8" y="148.0" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">10</text>
+      <text x="144.0" y="82.8" font-size="11" fill="#36c5f0" fill-opacity=".55" text-anchor="middle">11</text>
+    </g>
+    <g id="centre">
+      <circle cx="233.0" cy="233.0" r="3" fill="none" stroke="#36c5f0"/>
+      <line x1="223.0" y1="233.0" x2="243.0" y2="233.0" stroke="#36c5f0" stroke-width=".8"/>
+      <line x1="233.0" y1="223.0" x2="233.0" y2="243.0" stroke="#36c5f0" stroke-width=".8"/>
+    </g>
+  </g>
+
+  <g id="SIZE-REFERENCES" inkscape:groupmode="layer" inkscape:label="SIZE REFERENCES (hide when designing)" style="display:none">
+    <text x="233.0" y="193.0" font-size="21" fill="#ffffff" text-anchor="middle">12:25 · 21 px minimum text</text>
+    <rect x="220.5" y="243.0" width="25" height="25" fill="none" stroke="#ffffff" stroke-width="1"/>
+    <text x="233.0" y="289.0" font-size="11" fill="#8a93a3" text-anchor="middle">25 px minimum icon</text>
+  </g>
+</svg>

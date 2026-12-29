@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Watch Face Tray</title>
+<style>
+@font-face { font-family: Outfit; src: url(data:font/ttf;base64,/*FONT*/) format("truetype"); font-weight: 100 900; }
+:root {
+  color-scheme: dark;
+  --felt: #18211f; --felt-2: #202b28; --felt-3: #2b3935; --line: #3a4a45;
+  --ink: #eef1ea; --ink-2: #a9b6ae; --brass: #d9b569; --brass-ink: #201a0c;
+  --keep: #7fce9b; --refine: #f0c261; --drop: #ee8a78;
+  --size: 210px;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 150px; }
+body { margin: 0; background: var(--felt); color: var(--ink); font: 400 15px/1.45 Outfit, system-ui, sans-serif;
+  padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); padding-bottom: 110px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 20px 0 8px; }
+h1 { font-size: 30px; font-weight: 500; line-height: 1.1; margin: 0; letter-spacing: -0.01em; }
+.head p { margin: 0; color: var(--ink-2); max-width: 62ch; }
+
+.bar { position: sticky; top: 0; z-index: 5; background: var(--felt); margin: 0 -20px; padding: 10px 20px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.bar input[type=search], .bar select { background: var(--felt-2); border: 1px solid var(--line); border-radius: 8px; height: 38px; padding: 0 12px; }
+.bar input[type=search] { flex: 1 1 150px; min-width: 0; max-width: 320px; }
+.bar label { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.bar label select { color: var(--ink); max-width: 170px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { background: var(--felt-2); border: 0; height: 36px; padding: 0 11px; color: var(--ink-2); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed=true] { background: var(--brass); color: var(--brass-ink); font-weight: 500; }
+.plain { background: none; border: 1px solid var(--line); border-radius: 8px; height: 38px; padding: 0 13px; }
+.plain:hover { background: var(--felt-3); }
+input[type=range] { accent-color: var(--brass); width: 80px; }
+
+.filters { display: grid; gap: 10px; padding: 16px 0 6px; }
+.row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; }
+.row > span { color: var(--ink-2); padding-top: 5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: var(--felt-2); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; min-height: 32px; display: inline-flex; align-items: center; gap: 7px; }
+.chip:hover { background: var(--felt-3); }
+.chip[aria-pressed=true] { background: var(--brass); border-color: var(--brass); color: var(--brass-ink); font-weight: 500; }
+.chip i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #ffffff55; }
+.chip small { font-size: 13px; opacity: .72; font-variant-numeric: tabular-nums; }
+
+.count { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 14px 0 18px; color: var(--ink-2); min-height: 32px; }
+.count b { color: var(--ink); font-weight: 500; }
+.link { background: none; border: 0; padding: 4px 0; color: var(--brass); text-decoration: underline; text-underline-offset: 3px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--size), 40vw), 1fr)); gap: 30px 22px; }
+.card { min-width: 0; display: grid; justify-items: center; align-content: start; gap: 9px; text-align: center; }
+.face { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: #000; box-shadow: 0 1px 0 #ffffff1f, 0 14px 26px -8px #000c; transition: transform .16s; }
+.face:hover { transform: translateY(-3px); }
+.face img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.card[data-v=drop] .face { opacity: .38; }
+.name { line-height: 1.25; overflow-wrap: anywhere; }
+.name b { font-weight: 500; }
+.name span { color: var(--brass); font-variant-numeric: tabular-nums; margin-right: 6px; }
+.verdict { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.verdict button { border: 0; background: var(--felt-2); color: var(--ink-2); padding: 0 10px; height: 32px; font-size: 14px; }
+.verdict button + button { border-left: 1px solid var(--line); }
+.verdict button:hover { color: var(--ink); background: var(--felt-3); }
+.verdict [data-set=keep][aria-pressed=true] { background: var(--keep); color: #0d2115; font-weight: 500; }
+.verdict [data-set=refine][aria-pressed=true] { background: var(--refine); color: #2a1e05; font-weight: 500; }
+.verdict [data-set=drop][aria-pressed=true] { background: var(--drop); color: #300f08; font-weight: 500; }
+.empty { padding: 60px 0; text-align: center; color: var(--ink-2); }
+
+.picks { position: fixed; inset: auto 0 0; z-index: 6; background: var(--felt-2); border-top: 1px solid var(--line);
+  padding: 12px max(20px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.picks span { font-variant-numeric: tabular-nums; }
+.picks .k { color: var(--keep); } .picks .r { color: var(--refine); } .picks .d { color: var(--drop); }
+.solid { background: var(--brass); color: var(--brass-ink); border: 0; border-radius: 8px; height: 38px; padding: 0 16px; font-weight: 500; margin-left: auto; }
+.solid:hover { filter: brightness(1.08); }
+
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--felt-2); color: var(--ink); padding: 0; width: min(920px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+dialog::backdrop { background: #0a0f0dd9; }
+.view { display: grid; grid-template-columns: minmax(0, 438px) minmax(0, 1fr); gap: 30px; padding: 26px; }
+.big { width: 100%; aspect-ratio: 1; border-radius: 50%; display: block; background: #000; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; justify-content: center; }
+.thumbs button { background: none; border: 0; padding: 0; width: 72px; font-size: 13px; line-height: 1.2; color: var(--ink-2); }
+.thumbs img { width: 60px; height: 60px; border-radius: 50%; display: block; margin: 0 auto 5px; outline: 2px solid transparent; outline-offset: 2px; background: #000; }
+.thumbs [aria-pressed=true] { color: var(--ink); } .thumbs [aria-pressed=true] img { outline-color: var(--brass); }
+.info { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.info h2 { margin: 0; font-size: 26px; font-weight: 500; line-height: 1.15; }
+.info h2 span { color: var(--brass); display: block; font-size: 16px; }
+.info p { margin: 0; }
+.gap { border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; color: var(--ink-2); } .gap b { color: var(--refine); font-weight: 500; }
+.info dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 16px; margin: 0; }
+.info dt { color: var(--ink-2); } .info dd { margin: 0; }
+code { font: 13px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+textarea { width: 100%; background: var(--felt); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; resize: vertical; }
+.info label { width: 100%; display: grid; gap: 5px; color: var(--ink-2); } .info textarea { color: var(--ink); }
+.nav { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; flex-wrap: wrap; }
+.sheet { padding: 24px; display: grid; gap: 14px; } .sheet h2 { margin: 0; font-size: 22px; font-weight: 500; } .sheet p { margin: 0; color: var(--ink-2); }
+.sheet div { display: flex; gap: 10px; flex-wrap: wrap; } .sheet .solid { margin: 0; }
+@media (max-width: 720px) {
+  .view { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 18px; }
+  .bar { position: static; } .row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .grid { gap: 24px 14px; } .verdict button { padding: 0 8px; }
+  .big { max-width: 340px; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .face { transition: none; } }
+</style>
+</head>
+<body>
+<header class="head">
+  <h1>Watch Face Tray</h1>
+  <p id="lead"></p>
+</header>
+
+<div class="bar">
+  <input type="search" id="q" placeholder="Search name or code" aria-label="Search name or code">
+  <div class="seg" id="kind" role="group" aria-label="Type"></div>
+  <label>Sort <select id="sort">
+    <option value="code">Code</option><option value="new">Newest first</option><option value="name">Name</option>
+    <option value="verdict">My verdict</option><option value="hue">Colour</option><option value="dark">Dark to light</option>
+    <option value="light">Light to dark</option><option value="kb">App size</option><option value="lit">Always-on brightness</option>
+  </select></label>
+  <div class="seg" id="mode" role="group" aria-label="Screen"><button data-m="img" aria-pressed="true">Lit</button><button data-m="aod" aria-pressed="false">Always-on</button></div>
+  <label>Size <input type="range" id="size" min="130" max="400" value="210"></label>
+  <button class="plain" id="toggle" aria-expanded="true" aria-controls="filters">Hide filters</button>
+</div>
+
+<section class="filters" id="filters" aria-label="Filters"></section>
+<div class="count"><span id="count" aria-live="polite"></span><button class="link" id="clear" hidden>Clear filters</button></div>
+<main class="grid" id="grid"></main>
+<p class="empty" id="empty" hidden>No face matches these filters.</p>
+
+<div class="picks">
+  <span class="k" id="nk"></span><span class="r" id="nr"></span><span class="d" id="nd"></span><span id="nu"></span>
+  <button class="solid" id="open-picks">Copy my picks</button>
+</div>
+
+<dialog id="detail" aria-labelledby="d-name"><div class="view">
+  <div><img class="big" id="d-img" alt=""><div class="thumbs" id="d-thumbs"></div></div>
+  <div class="info">
+    <h2 id="d-name"></h2><p id="d-about"></p><p id="d-gap" class="gap"></p><dl id="d-facts"></dl>
+    <div class="verdict" id="d-verdict"></div>
+    <label>Note, for example what to change<textarea id="d-note" rows="3"></textarea></label>
+    <div class="nav"><button class="plain" id="prev">Previous</button><button class="plain" id="next">Next</button><button class="plain" id="close">Close</button></div>
+  </div>
+</div></dialog>
+
+<dialog id="picks" aria-labelledby="p-title"><div class="sheet">
+  <h2 id="p-title">Your picks</h2><p>Copy this and paste it into the chat.</p>
+  <textarea id="p-text" rows="14" readonly></textarea>
+  <div><button class="solid" id="p-copy">Copy</button><button class="plain" id="p-close">Close</button></div>
+</div></dialog>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+const { cats, faces } = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id), KEY = "watch-face-tray";
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const get = f => saved[f.id] || {};
+const put = (f, change) => { saved[f.id] = { ...get(f), ...change }; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+const VERDICTS = [["keep", "Keep"], ["refine", "Refine"], ["drop", "Drop"]];
+const SWATCH = { Black: "#0b0b0d", Grey: "#85888d", White: "#f2f0ea", Red: "#c23a35", Orange: "#ea7d25", "Brown and gold": "#a97c3c", Green: "#2f8a59", Blue: "#2f62c4", "Purple and pink": "#ab55b5" };
+const state = { q: "", kind: "", cat: new Set(), shows: new Set(), colour: new Set(), verdict: new Set(), extra: new Set(), sort: "code", mode: "img" };
+const order = Object.fromEntries(cats.map((c, i) => [c[0], i]));
+faces.forEach((f, i) => f.i = i);
+
+const TESTS = {
+  cat: (f, s) => s.has(f.cat), colour: (f, s) => s.has(f.colour), shows: (f, s) => [...s].every(x => f.shows.includes(x)),
+  verdict: (f, s) => s.has(get(f).v || "none"),
+  extra: (f, s) => (!s.has("ways") || f.ways.length > 0) && (!s.has("public") || !f.local) && (!s.has("local") || f.local) && (!s.has("note") || !!get(f).note) && (!s.has("fresh") || f.fresh) && (!s.has("gap") || !!f.gap)
+};
+const passes = (f, skip) => (!state.kind || f.kind === state.kind) && (!state.q || (f.code + " " + f.name + " " + f.id).toLowerCase().includes(state.q))
+  && Object.keys(TESTS).every(k => k === skip || !state[k].size || TESTS[k](f, state[k]));
+const SORTS = {
+  code: (a, b) => a.i - b.i, name: (a, b) => a.name.localeCompare(b.name), new: (a, b) => (a.local - b.local) || (order[b.cat] - order[a.cat]) || (a.i - b.i),
+  verdict: (a, b) => rank(a) - rank(b) || a.i - b.i, hue: (a, b) => Object.keys(SWATCH).indexOf(a.colour) - Object.keys(SWATCH).indexOf(b.colour) || a.hue - b.hue,
+  dark: (a, b) => a.bright - b.bright, light: (a, b) => b.bright - a.bright, kb: (a, b) => (a.kb ?? 1e9) - (b.kb ?? 1e9), lit: (a, b) => a.lit - b.lit
+};
+const rank = f => ["keep", "refine", undefined, "drop"].indexOf(get(f).v);
+
+const groups = [
+  ["cat", "Collection", cats.map(([c, t]) => [c, c + "  " + t])],
+  ["shows", "Shows", ["Date", "Seconds", "Battery", "Steps", "Heart rate", "Moon phase", "Wrist tilt"].map(x => [x, x])],
+  ["colour", "Colour", Object.keys(SWATCH).map(x => [x, x])],
+  ["verdict", "My verdict", [["none", "Not decided"], ...VERDICTS]],
+  ["extra", "Other", [["fresh", "New since 23 December"], ["gap", "Has a known weak spot"], ["ways", "Has colour options"], ["note", "Has my note"], ...(faces.some(f => f.local) ? [["public", "Can go on GitHub"], ["local", "Stays on this Mac"]] : [])]]
+];
+const chips = [];
+for (const [key, label, items] of groups) {
+  const box = el("div", { className: "chips", role: "group" }); box.setAttribute("aria-label", label);
+  for (const [v, t] of items) {
+    const n = el("small"), b = el("button", { className: "chip", type: "button" });
+    if (key === "colour") { const i = el("i"); i.style.background = SWATCH[v]; b.append(i); }
+    b.append(t, n);
+    b.onclick = () => { state[key].has(v) ? state[key].delete(v) : state[key].add(v); draw(); };
+    chips.push([b, n, key, v]); box.append(b);
+  }
+  $("filters").append(el("div", { className: "row" }, el("span", { textContent: label }), box));
+}
+for (const [v, t] of [["", "All"], ["Analog", "Analog"], ["Digital", "Digital"]]) {
+  const b = el("button", { type: "button", textContent: t }); b.dataset.k = v;
+  b.onclick = () => { state.kind = v; draw(); }; $("kind").append(b);
+}
+
+function verdictButtons(box, f, after) {
+  box.replaceChildren(...VERDICTS.map(([v, t]) => {
+    const b = el("button", { type: "button", textContent: t }); b.dataset.set = v; b.setAttribute("aria-pressed", get(f).v === v);
+    b.setAttribute("aria-label", t + " " + f.name);
+    b.onclick = () => { put(f, { v: get(f).v === v ? undefined : v }); after(); };
+    return b;
+  }));
+}
+const cards = faces.map(f => {
+  const img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+  const open = el("button", { className: "face", type: "button" }, img); open.setAttribute("aria-label", "Open " + f.name);
+  open.onclick = () => show(f);
+  const box = el("div", { className: "verdict" });
+  const card = el("div", { className: "card" }, open, el("div", { className: "name" }, el("span", { textContent: f.code }), el("b", { textContent: f.name })), box);
+  const sync = () => { verdictButtons(box, f, () => { sync(); tally(); if (state.verdict.size || state.sort === "verdict") draw(); }); card.dataset.v = get(f).v || ""; };
+  sync();
+  return { f, card, img, sync };
+});
+let shown = [];
+function draw() {
+  shown = faces.filter(f => passes(f)).sort(SORTS[state.sort]);
+  for (const c of cards) if (c.img.dataset.m !== state.mode) { c.img.dataset.m = state.mode; c.img.src = c.f[state.mode]; }
+  $("grid").replaceChildren(...shown.map(f => cards[f.i].card));
+  $("empty").hidden = shown.length > 0;
+  for (const [b, n, key, v] of chips) {
+    b.setAttribute("aria-pressed", state[key].has(v));
+    n.textContent = faces.filter(f => passes(f, key) && TESTS[key](f, new Set([v]))).length;
+  }
+  for (const b of $("kind").children) b.setAttribute("aria-pressed", b.dataset.k === state.kind);
+  for (const b of $("mode").children) b.setAttribute("aria-pressed", b.dataset.m === state.mode);
+  $("count").replaceChildren("Showing ", el("b", { textContent: shown.length }), " of " + faces.length + " faces");
+  $("clear").hidden = !(state.q || state.kind || Object.keys(TESTS).some(k => state[k].size));
+  tally();
+}
+function tally() {
+  const n = v => faces.filter(f => get(f).v === v).length;
+  $("nk").textContent = n("keep") + " keep"; $("nr").textContent = n("refine") + " refine"; $("nd").textContent = n("drop") + " drop";
+  $("nu").textContent = n(undefined) + " not decided";
+}
+$("q").oninput = e => { state.q = e.target.value.trim().toLowerCase(); draw(); };
+$("sort").onchange = e => { state.sort = e.target.value; draw(); };
+for (const b of $("mode").children) b.onclick = () => { state.mode = b.dataset.m; draw(); };
+$("size").oninput = e => document.documentElement.style.setProperty("--size", e.target.value + "px");
+$("toggle").onclick = () => { const h = $("filters").hidden = !$("filters").hidden; $("toggle").textContent = h ? "Show filters" : "Hide filters"; $("toggle").setAttribute("aria-expanded", !h); };
+$("clear").onclick = () => { state.q = $("q").value = ""; state.kind = ""; Object.keys(TESTS).forEach(k => state[k].clear()); draw(); };
+
+let cur, walk = [];
+function show(f) {
+  if (!$("detail").open) walk = shown.slice();
+  cur = f;
+  $("d-img").src = state.mode === "aod" ? f.aod : f.img; $("d-img").alt = f.name;
+  $("d-name").replaceChildren(el("span", { textContent: f.code }), f.name);
+  $("d-about").textContent = f.about; $("d-about").hidden = !f.about;
+  $("d-gap").replaceChildren(el("b", { textContent: "Known weak spot: " }), f.gap); $("d-gap").hidden = !f.gap;
+  const opts = [["Lit", f.img], ["Always-on", f.aod], ...f.ways];
+  $("d-thumbs").replaceChildren(...opts.map(([t, src], i) => {
+    const b = el("button", { type: "button" }, el("img", { src, alt: "" }), t);
+    b.setAttribute("aria-pressed", i === (state.mode === "aod" ? 1 : 0));
+    b.onclick = () => { $("d-img").src = src; [...$("d-thumbs").children].forEach(x => x.setAttribute("aria-pressed", x === b)); };
+    return b;
+  }));
+  const facts = [["Type", f.kind], ["Collection", f.cat + ", " + cats[order[f.cat]][1]], ["Shows", f.shows.join(", ") || "Time only"],
+    ["Colours", f.ways.map(w => w[0]).join(", ") || "One"], ["App size", f.kb ? (f.kb >= 1000 ? (f.kb / 1024).toFixed(1) + " MB" : f.kb + " KB") : "Not built"],
+    ["Always-on", f.lit + "% of the screen lit"]];
+  $("d-facts").replaceChildren(...facts.flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { textContent: b })]), el("dt", { textContent: "Module" }), el("dd", {}, el("code", { textContent: f.id })));
+  $("d-note").value = get(f).note || "";
+  const sync = () => { verdictButtons($("d-verdict"), f, () => { sync(); cards[f.i].sync(); tally(); }); }; sync();
+  $("prev").disabled = walk.indexOf(f) <= 0; $("next").disabled = walk.indexOf(f) >= walk.length - 1;
+  if (!$("detail").open) $("detail").showModal();
+}
+const step = d => { const f = walk[walk.indexOf(cur) + d]; if (f) show(f); };
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1); $("close").onclick = () => $("detail").close();
+$("d-note").oninput = e => put(cur, { note: e.target.value.trim() || undefined });
+$("detail").addEventListener("close", draw);
+$("detail").addEventListener("keydown", e => { if (e.target.tagName === "TEXTAREA") return; if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); });
+for (const d of ["detail", "picks"]) $(d).addEventListener("click", e => { if (e.target === $(d)) $(d).close(); });
+
+$("open-picks").onclick = () => {
+  const list = v => faces.filter(f => get(f).v === v), line = f => f.code + " " + f.name + (get(f).note ? ": " + get(f).note.replace(/\s+/g, " ") : "");
+  const part = (t, l) => l.length ? t + " (" + l.length + ")\n" + l.map(line).join("\n") + "\n\n" : "";
+  $("p-text").value = (part("KEEP", list("keep")) + part("REFINE", list("refine")) + part("DROP", list("drop"))
+    + part("NOT DECIDED, WITH A NOTE", faces.filter(f => !get(f).v && get(f).note))).trim() || "Nothing marked yet. Use Keep, Refine or Drop under each face.";
+  $("p-copy").textContent = "Copy"; $("picks").showModal();
+};
+$("p-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("p-text").value); $("p-copy").textContent = "Copied"; }
+  catch (e) { $("p-text").select(); $("p-copy").textContent = document.execCommand("copy") ? "Copied" : "Press Cmd+C"; }
+};
+$("p-close").onclick = () => $("picks").close();
+$("lead").textContent = "Mark each face Keep, Refine or Drop, then copy your picks into the chat. Your marks are saved in this browser. Previews are computer renders with sample data, set to 10:08.";
+if (innerWidth < 720) $("toggle").click();
+draw();
+</script>
+</body>
+</html>

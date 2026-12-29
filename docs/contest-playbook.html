@@ -1,0 +1,421 @@
+<title>Titan Watch Face Playbook</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: single reading column (~72ch) with a sticky section index on wide screens; dial-inspired ink + brass palette */
+:root{
+  --bg:#f5f6f8; --surface:#ffffff; --ink:#141a24; --muted:#566070; --line:#dde1e8;
+  --brass:#9a6a1f; --brass-soft:#f4ead8; --dial:#0b0f16; --dial-ink:#e9edf3;
+  --risk:#b3261e; --risk-soft:#fbe9e7; --ok:#1f6f4a; --ok-soft:#e3f3ea;
+  --f-display:"Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --f-body:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1117; --surface:#151b24; --ink:#e6eaf0; --muted:#9aa4b2; --line:#2a3240;
+  --brass:#d9a752; --brass-soft:#2a2213; --dial:#000000; --dial-ink:#e9edf3;
+  --risk:#ff8a80; --risk-soft:#3a1714; --ok:#7fd6a6; --ok-soft:#10291d; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0d1117; --surface:#151b24; --ink:#e6eaf0; --muted:#9aa4b2; --line:#2a3240;
+  --brass:#d9a752; --brass-soft:#2a2213; --dial:#000000; --dial-ink:#e9edf3;
+  --risk:#ff8a80; --risk-soft:#3a1714; --ok:#7fd6a6; --ok-soft:#10291d; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15.5px/1.6 var(--f-body);margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-block:32px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;grid-template-columns:220px minmax(0,1fr);gap:48px}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;font-size:13px}
+nav.toc a{display:block;color:var(--muted);text-decoration:none;padding:4px 0 4px 10px;border-left:2px solid var(--line)}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--ink);border-left-color:var(--brass);outline:none}
+main{min-width:0;max-width:760px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(2rem,5vw,2.9rem);font-weight:800;letter-spacing:-.02em}
+h2{font-size:1.6rem;font-weight:700;margin-top:56px;padding-top:16px;border-top:1px solid var(--line)}
+h3{font-size:1.1rem;font-weight:700;margin-top:28px}
+p,ul,ol{margin:12px 0}
+li{margin:4px 0}
+a{color:var(--brass)}
+.eyebrow{font:600 12px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--brass)}
+.lede{font-size:1.1rem;color:var(--muted);max-width:62ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px 0}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
+.stat b{display:block;font:700 1.35rem/1.2 var(--f-display)}
+.stat span{font-size:12.5px;color:var(--muted)}
+.callout{border-radius:8px;padding:14px 16px;margin:14px 0;border:1px solid var(--line);background:var(--surface)}
+.callout.risk{background:var(--risk-soft);border-color:transparent}
+.callout.risk strong:first-child{color:var(--risk)}
+.callout.ok{background:var(--ok-soft);border-color:transparent}
+.callout.brass{background:var(--brass-soft);border-color:transparent}
+.keys{display:grid;gap:10px;margin:18px 0;padding:0;list-style:none;counter-reset:k}
+.keys li{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px 12px 48px;position:relative;margin:0}
+.keys li::before{counter-increment:k;content:counter(k);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 12px/24px var(--f-mono);text-align:center}
+.tbl{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 12px/1.3 var(--f-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td.num,.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:13.5px}
+code{font-family:var(--f-mono);font-size:.88em;background:var(--brass-soft);padding:1px 5px;border-radius:4px}
+pre{background:var(--dial);color:var(--dial-ink);padding:14px 16px;border-radius:8px;overflow-x:auto;font:13px/1.55 var(--f-mono);margin:12px 0}
+pre code{background:none;padding:0;color:inherit}
+.dialfig{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:center;margin:18px 0}
+.dialfig svg{width:100%;max-width:300px;height:auto}
+.legend{font-size:14px;margin:0;padding:0;list-style:none}
+.legend li{display:flex;gap:10px;align-items:baseline;margin:6px 0}
+.sw{width:12px;height:12px;border-radius:3px;flex:none;transform:translateY(1px)}
+.concepts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px;margin:18px 0}
+.concept{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px}
+.concept h3{margin:0 0 6px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.tag{font:600 11px/1 var(--f-mono);letter-spacing:.04em;padding:5px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.tag.titan{color:var(--brass);border-color:var(--brass)}
+.concept p{margin:6px 0;font-size:14.5px}
+.concept .risk{color:var(--risk);font-size:13.5px}
+.days{list-style:none;padding:0;margin:16px 0;display:grid;gap:8px}
+.days li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:0}
+.days .d{font:600 13px/1.4 var(--f-mono);color:var(--brass)}
+.check{list-style:none;padding:0}
+.check li{padding-left:26px;position:relative}
+.check li::before{content:"";position:absolute;left:2px;top:6px;width:13px;height:13px;border:1.5px solid var(--muted);border-radius:3px}
+.src{font-size:13px;color:var(--muted)}
+.src a{word-break:break-all}
+footer{margin-top:56px;font-size:13px;color:var(--muted)}
+@media (max-width:880px){.wrap{grid-template-columns:minmax(0,1fr)}nav.toc{display:none}.dialfig{grid-template-columns:minmax(0,1fr)}.dialfig svg{margin:0 auto}}
+@media (max-width:480px){.days li{grid-template-columns:minmax(0,1fr);gap:4px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Sections">
+  <a href="#first">Read this first</a>
+  <a href="#contest">The contest</a>
+  <a href="#terms">Fine print</a>
+  <a href="#open">Open questions</a>
+  <a href="#canvas">Canvas &amp; hardware</a>
+  <a href="#rules">Design rules</a>
+  <a href="#fonts">Fonts</a>
+  <a href="#win">How to win</a>
+  <a href="#slate">Concept slate</a>
+  <a href="#package">The package</a>
+  <a href="#galaxy">Galaxy Watch 9</a>
+  <a href="#coder">Your coder edge</a>
+  <a href="#plan">9-day plan</a>
+  <a href="#sources">Sources</a>
+</nav>
+
+<main>
+<div class="eyebrow">Titan Watch Face Design Challenge 2026 · research brief · 27 Nov 2026</div>
+<h1>Titan Watch Face Playbook</h1>
+<p class="lede">What the contest really asks for, the rules that get entries thrown out, the design craft that matters on a 36&nbsp;mm screen, and a day-by-day plan to submit a set of entries that can win by 6 December.</p>
+
+<div class="stats">
+  <div class="stat"><b class="mono">6 Dec, 23:59</b><span>Deadline (IST). Registration closes the same moment</span></div>
+  <div class="stat"><b class="mono">9 days</b><span>Left, counting from 27 Nov</span></div>
+  <div class="stat"><b class="mono">₹50k / 35k / 20k</b><span>Prizes, plus a Titan design internship</span></div>
+  <div class="stat"><b class="mono">466 × 466</b><span>Most likely canvas (round AMOLED, ~326 ppi)</span></div>
+</div>
+
+<h2 id="first">Read this first</h2>
+<ol class="keys">
+  <li><strong>You are not registered yet, and you have to do it yourself.</strong> Registering means creating a Hack2skill account and accepting Titan's terms, so I did not do it for you. Do it first thing: the detailed submission guide only arrives by email after you register.</li>
+  <li><strong>This is a design contest, not a coding one.</strong> You submit editable Figma or Adobe Illustrator files plus a short concept note. Titan's watches do not run Wear OS. They most likely run a proprietary system that builds a face from flat image layers: a background, digit images, hand images and fixed data slots. Design with that in mind.</li>
+  <li><strong>Everything you submit becomes Titan's property, whether you win or not.</strong> Under clause 9 you assign all rights on submission. Under clause 10 you can't post entries anywhere (social media, Behance, GitHub) until results are out, and winners' entries stay off your portfolio unless Titan releases them. <em>Faces you want to keep for your own Galaxy Watch must be separate designs.</em></li>
+  <li><strong>The official design kit is already public.</strong> Another participant posted it on GitHub. I read all 21 pages (the kit is not redistributed in this repository). It confirms a round dial: time and data go in the inner circle, the thin outer ring is decoration only, and placement follows a 30° grid. Text must be at least 21&nbsp;px, icons at least 25&nbsp;px. No logos. Adobe files must be packaged with File › Package, "without this the designs would be disqualified".</li>
+  <li><strong>Your Galaxy Watch 9 really is a good preview device.</strong> The 44&nbsp;mm Watch 9 (480&nbsp;px, ~326 ppi) has almost exactly the same pixel density as Titan's 1.43" 466&nbsp;px panels. A 466&nbsp;px design shown pixel-for-pixel on it is the true physical size, so no scaling is needed.</li>
+  <li><strong>The way to win:</strong> one clear, nameable idea per face, flawless legibility, and a <em>complete</em> package: an always-on (AOD) state, empty and maximum data states, colourways, and layers ready for production. Most entrants will hand in one pretty render. Quality and completeness is a quarter of the score, and it is the cheapest quarter to win.</li>
+</ol>
+
+<h2 id="contest">What you're entering</h2>
+<div class="tbl"><table>
+<tr><th>Item</th><th>Detail</th></tr>
+<tr><td>Organiser</td><td>Titan Company (Titan Smart and Fastrack Smart), hosted on Hack2skill. Solo entries only, free to enter.</td></tr>
+<tr><td>Theme</td><td>Open Innovation: "Your imagination, your style." Minimal, functional, futuristic and unconventional are all welcome.</td></tr>
+<tr><td>Timeline</td><td>Opened 28 Oct · intro session 5 Nov and AMA 25 Nov (both passed; no public recordings found) · <strong>deadline 6 Dec 23:59 IST</strong> · judging 8–17 Dec · top 10 and winners around 21 Dec. Prize money is paid within 60 days.</td></tr>
+<tr><td>Judging</td><td>Originality and uniqueness of concept · Visual design · Usability · Quality and completeness of submission</td></tr>
+<tr><td>Deliverable</td><td>A packaged editable design file (Illustrator, Figma or any editable tool) plus a concept note covering inspiration, target audience, key features and unique elements.</td></tr>
+<tr><td>Entries</td><td>Up to 10 distinct designs per the FAQ and T&amp;C clause 5.2. The site and Schedule 1 also say "20 (10 Adobe + 10 Figma)". Treat 10 as the safe ceiling.</td></tr>
+<tr><td>Rewards</td><td>₹50,000 / ₹35,000 / ₹20,000 (tax deducted at source, PAN required) · possible Titan design internship · feature in Titan Smart World and Fastrack Smart World apps · certificates</td></tr>
+<tr><td>Eligibility</td><td>Resident of India, age 14+, with government photo ID. Not open to Titan or Hack2skill staff or their families.</td></tr>
+</table></div>
+
+<h3>Hard rules (break one and the entry can be thrown out)</h3>
+<ul class="check">
+  <li>Time is mandatory. Date, day, weather, battery, steps and heart rate are optional.</li>
+  <li>Time and data stay in the inner circle. The outer ring is decoration only.</li>
+  <li>No words at all beyond day, date and time. Complication values are allowed. Units such as "steps", "bpm" and "kcal" count as words, so use icons instead.</li>
+  <li>No logos: no Titan logo, no third-party marks, no other watch brands.</li>
+  <li>Fonts must be free for commercial use <em>and</em> licensed for embedding in software (clause 8.2).</li>
+  <li>Original and unpublished work, made for this contest.</li>
+  <li>AI only for background textures, scenery, ideation or minor decoration. No AI layouts, typography, icons or main visuals. Every AI tool and element must be disclosed (clause 6).</li>
+  <li>No religious or political content, nothing that implies medical accuracy of health data, no real people, no alcohol or tobacco.</li>
+  <li>Adobe: File › Package, then check the report for missing fonts or links. Packages with missing fonts or links are disqualified.</li>
+  <li>The FAQ says submissions can't be edited after upload, so check everything before you click.</li>
+</ul>
+
+<h2 id="terms">The fine print that matters (T&amp;C)</h2>
+<p>I read the full terms. The terms are not redistributed in this repository. These clauses change how you should work:</p>
+<div class="callout risk"><strong>IP assignment (cl. 9).</strong> All rights in every entry pass to Titan as soon as you submit, worldwide and permanently, with your moral rights waived and no royalty. That covers watches, merchandise, print, physical dials, and even AI training. It applies even if the entry is disqualified or the contest is cancelled. So never submit something you want to keep, sell, or put on the Play Store yourself.</div>
+<div class="callout risk"><strong>Silence (cl. 10).</strong> No posting entries anywhere, including GitHub and portfolio sites. After results, non-winning entries may go in a non-commercial portfolio with the credit "Submitted to the Titan Watch Face Design Challenge 2026. © Titan Company Limited." Winning and shortlisted entries need Titan's release first. Also, from the moment you register, don't paste the design kit into AI tools that train on inputs (cl. 6.2f).</div>
+<div class="callout"><strong>Proof of authorship (cl. 5.6, 6.4).</strong> Keep every source file, work-in-progress file, sketch and version history for 12 months, and be ready to hand them over within 5 days. This works in your favour as a coder: commit your design files and any pattern-generating scripts to a <em>private</em> repo. The commit history is ready-made proof of authorship.</div>
+<div class="callout"><strong>Disclosure (cl. 6.3, 8.4).</strong> With each entry, list every third-party asset with its source, licence and proof, plus every AI tool used. Simplest path: draw your own icons, use OFL fonts that have no Reserved Font Name, and use no AI. Then the disclosure is two lines.</div>
+<div class="callout"><strong>If you're shortlisted (cl. 11.6).</strong> Within 7 days you must send ID, PAN, bank details, a signed confirmatory deed of assignment, and source files. Have PAN and a bank account in your own name ready.</div>
+
+<h2 id="open">Open questions to settle after you register</h2>
+<p>The public sources conflict on these. The submission guide emailed after registration should settle them. Read it with this list in hand:</p>
+<div class="tbl"><table>
+<tr><th>Question</th><th>What the sources say</th><th>Safe default until confirmed</th></tr>
+<tr><td>Canvas size and shape</td><td>No size in the kit. Every reference face in it is a 466&nbsp;px round image. One participant mentions 368×448 (Titan Smart 4.0, rectangular).</td><td>Round 466×466 as the main design. Add an optional 410×502 rectangular version for one flagship.</td></tr>
+<tr><td>Number of entries</td><td>10 (FAQ, cl. 5.2) vs 20 (site, Schedule 1)</td><td>Submit 6–8, never more than 10</td></tr>
+<tr><td>Can you edit after upload?</td><td>FAQ: no. Participant handbook (second-hand): 2 attempts, latest counts.</td><td>Treat every upload as final</td></tr>
+<tr><td>Concept note length</td><td>FAQ: 200 words. Handbook (second-hand): 2–3 sentences (Figma), 50–100 words (Adobe).</td><td>Write 200 words and a 2-sentence version of each</td></tr>
+<tr><td>Figma requirements</td><td>Handbook (second-hand): "Can edit" link, named layers, separate Active / Always-On / Interactive frames, 2× or 3× PNG exports.</td><td>Do all of it anyway</td></tr>
+<tr><td>Animation</td><td>Not mentioned anywhere</td><td>Static faces. Motion is an optional extra in a prototype.</td></tr>
+</table></div>
+<p class="src">Questions go to the helpdesk named in Schedule 1 of the terms.</p>
+
+<h2 id="canvas">Canvas and hardware</h2>
+<p>Titan's newer round AMOLED models (Celestor 2.0, Crest, Heritage, Evoke, Fastrack Revoltt FR2 Pro, Radiant FX3, Vivid Pro) are 1.43" and 466×466. On a round screen the 1.43" is the diameter, so the real density is about <strong>326&nbsp;ppi: 1&nbsp;px ≈ 0.078&nbsp;mm, 1&nbsp;mm ≈ 12.8&nbsp;px</strong>. Retail listings that quote "460&nbsp;ppi" are wrong.</p>
+
+<div class="dialfig">
+<svg viewBox="0 0 520 520" role="img" aria-label="466 pixel round canvas showing the decorative outer ring, the data zone, the safe square and 30 degree divisions">
+  <defs><clipPath id="c"><circle cx="260" cy="260" r="233"/></clipPath></defs>
+  <circle cx="260" cy="260" r="233" fill="#0b0f16"/>
+  <circle cx="260" cy="260" r="216.5" fill="none" stroke="#c8963e" stroke-width="33" opacity=".55"/>
+  <circle cx="260" cy="260" r="190" fill="none" stroke="#5fb3c9" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <g clip-path="url(#c)" stroke="#8a94a6" stroke-width="1" opacity=".45">
+    <line x1="260" y1="27" x2="260" y2="493"/><line x1="27" y1="260" x2="493" y2="260"/>
+    <line x1="143.5" y1="58.2" x2="376.5" y2="461.8"/><line x1="376.5" y1="58.2" x2="143.5" y2="461.8"/>
+    <line x1="58.2" y1="143.5" x2="461.8" y2="376.5"/><line x1="58.2" y1="376.5" x2="461.8" y2="143.5"/>
+  </g>
+  <rect x="126" y="126" width="268" height="268" fill="none" stroke="#e9edf3" stroke-width="1" stroke-dasharray="2 4" opacity=".6"/>
+  <text x="260" y="246" fill="#e9edf3" font-family="JetBrains Mono, monospace" font-size="44" text-anchor="middle" font-weight="600">10:08</text>
+  <text x="260" y="286" fill="#9aa4b2" font-family="JetBrains Mono, monospace" font-size="20" text-anchor="middle">THU 27</text>
+  <circle cx="260" cy="260" r="2.5" fill="#c8963e"/>
+</svg>
+<ul class="legend">
+  <li><span class="sw" style="background:#c8963e;opacity:.7"></span><span><strong>Zone B: decorative ring.</strong> About R&nbsp;200–233 (the kit draws it at 6–7% of the radius; you can make it wider). Patterns, textures and tick ornaments only. No data.</span></li>
+  <li><span class="sw" style="background:#5fb3c9"></span><span><strong>Data safe radius ≈ 190&nbsp;px.</strong> Keep every number and icon inside it. The ~8–10&nbsp;px gap absorbs AOD pixel-shift and the thick bezel.</span></li>
+  <li><span class="sw" style="border:1px dashed #8a94a6"></span><span><strong>30° divisions</strong>, as in the kit. Put complications on these axes (3/6/9/12 or 2/4/8/10) so the layout stays centred.</span></li>
+  <li><span class="sw" style="border:1px dotted var(--muted)"></span><span><strong>Safe square 268×268</strong> (inset 99&nbsp;px), the largest square inside R&nbsp;190. Rectangular text blocks always fit inside it. (The 330 square fits the display circle, but its corners reach into the decoration ring.)</span></li>
+</ul>
+</div>
+
+<div class="tbl"><table>
+<tr><th>Width available for text, by height</th><th>Full circle R&nbsp;233</th><th>Inner circle R&nbsp;200</th></tr>
+<tr><td class="num">centre line</td><td class="num">466 px</td><td class="num">400 px</td></tr>
+<tr><td class="num">100 px above/below</td><td class="num">421 px</td><td class="num">346 px</td></tr>
+<tr><td class="num">150 px above/below</td><td class="num">357 px</td><td class="num">265 px</td></tr>
+</table></div>
+<p>Day and date placed near the top or bottom get much less width than you'd expect. Lay them out with the widest cases, "WED" and "28".</p>
+
+<h3>How Titan probably renders a face</h3>
+<p>No public SDK exists, so this is an inference. Indian-market RTOS watches (proprietary embedded operating systems, not Wear OS) build a face from a raster background, one image per digit (0–9, colon, %, °), hand images rotated around a pivot, fixed data slots made of an icon, a number and a progress image, and a separate, simpler AOD face. A designer who worked on Titan's face pipeline describes reusable "compositions" re-skinned with new colours and textures, and about 20,000 faces produced. If your face breaks down into those parts, the judges can see that it can ship. That is the "Technical Execution" signal.</p>
+
+<h2 id="rules">The design rules, with numbers</h2>
+<h3>Hierarchy and glanceability</h3>
+<ul>
+  <li>People check the time about 150 times a day, and half of all watch sessions last under 5 seconds. Time must be readable in <strong>under 1–2 seconds</strong> at arm's length.</li>
+  <li>Three levels: <strong>time</strong> (hero digits 110–180&nbsp;px tall, or hands) → <strong>day/date</strong> (24–36&nbsp;px) → <strong>data</strong> (values 24–32&nbsp;px, icons 28–40&nbsp;px). Make each level roughly 2–3× the size of the next.</li>
+  <li>Show <strong>2–4 data points</strong>. Go to 5–6 only for an intentional "instrument panel" concept.</li>
+  <li>Keep visual weight balanced on the vertical axis. Hands must never permanently cover a complication, so check every 5-minute position.</li>
+</ul>
+<h3>Type</h3>
+<ul>
+  <li>Size floor: nothing essential below <strong>24&nbsp;px font size</strong> (Wear OS 12&nbsp;sp and Apple 12&nbsp;pt both equal 24&nbsp;px here). The kit's 21&nbsp;px is the minimum. Go larger for thin weights.</li>
+  <li><strong>Tabular digits are mandatory</strong> for anything that changes. Otherwise "11:11" and "20:08" have different widths and the time jumps around every minute. In Figma: Type › Details › Numbers › Tabular. In Illustrator: OpenType › Tabular Lining.</li>
+  <li>Light text on black is harder to read than dark on light, so make up for it with medium/semibold weights, open counters and slight positive tracking on small text. Square "sci-fi" fonts (Eurostile/Orbitron style) only work for very large digits.</li>
+  <li>Days in 3-letter caps (MON, TUE) with +3–8% tracking. Hero digits get −1 to −3% tracking, checked so no two digits ever touch.</li>
+  <li>Digit shapes: give 1 a flag, use a straight 7, an open-top 4, and open apertures on 3, 5, 6 and 9 so they don't read as 8 at small sizes.</li>
+</ul>
+<h3>Colour</h3>
+<ul>
+  <li><strong>Start from true black (#000).</strong> Black pixels are switched off on OLED, so the dial blends into the bezel and saves battery. A dark-grey full background (#1C1C1E) lights about 11% of the screen on its own.</li>
+  <li><strong>60-30-10, measured by visual weight:</strong> 60% black or dark base, 30% the main tone (digits, indices, hands), 10% one accent (seconds hand, progress arcs, one key icon).</li>
+  <li>Contrast against black: small text ≥ 7:1 (#B3B3B3 or brighter), non-text marks ≥ 3:1 (#5C5C5C or brighter). <strong>Pure #0000FF fails at 2.4:1.</strong> Use desaturated tones such as #7FB2FF, amber #FFB300, coral #FF6B5B or teal #26A69A. Use off-white (#E6E6E6–#F2F2F2) for hero time rather than pure white.</li>
+  <li>Never carry meaning with colour alone, since about 1 in 12 men are colour-blind. Avoid red/green pairs. Test in greyscale.</li>
+</ul>
+<h3>Gradients, blends and glows</h3>
+<ul>
+  <li>Treat blend modes as <strong>a design-time tool only</strong>. The watch stacks flat images with normal transparency, so each exported layer must look right under Normal blending.</li>
+  <li>On a black dial, Screen/Add glows survive as plain transparency. Multiply shadows, Overlay and Soft Light all come out as black. Put texture into the base layer instead.</li>
+  <li><strong>Banding:</strong> a ramp from #000 to #202020 has only 32 steps, about 7&nbsp;px per band across the dial. Add 1–3% monochrome noise, widen the tonal range, export 24/32-bit PNG, and end gradients at true #000 or keep them above about #0D.</li>
+  <li>Keep glows subtle: 4–12&nbsp;px blur at 20–40% opacity. Give hand shadows zero offset, because an offset shadow rotates with the hand and the light source appears to move.</li>
+</ul>
+<h3>Hands (analog)</h3>
+<div class="tbl"><table>
+<tr><th>Hand</th><th>Length (R ≈ 195)</th><th>Width</th></tr>
+<tr><td>Hour</td><td class="num">0.55–0.65 R · 107–127 px</td><td class="num">12–18 px</td></tr>
+<tr><td>Minute</td><td class="num">0.85–0.95 R · 165–185 px</td><td class="num">8–12 px</td></tr>
+<tr><td>Seconds</td><td class="num">0.95–1.0 R + tail 0.2–0.3 R</td><td class="num">≥ 4 px (thinner lines shimmer when rotated)</td></tr>
+</table></div>
+<p>Draw each hand pointing to 12 with the pivot on an exact pixel coordinate. Hour and minute hands must differ in both length and width. Mark 12 o'clock distinctly. Space minute ticks about 23&nbsp;px apart at R&nbsp;220. Show the hero image at <strong>10:08</strong>.</p>
+<h3>Always-on display (AOD)</h3>
+<ul>
+  <li>Industry budget: <strong>≤ 15% of pixels lit</strong> (Wear OS, Samsung). Aim for ≤ 10% in the worst case, "20:08" with date "28".</li>
+  <li>Remove seconds, the background and most data. Use outline or thin-weight digits; a variable-font grade axis keeps the width identical. Dim to 50–70% grey, and design the AOD state instead of just dimming the active one. Keep positions identical to active mode. Hide heart rate.</li>
+  <li>Writing the lit-pixel percentage on each AOD frame ("AOD ≈ 6.8% lit at 20:08") is a strong craft signal.</li>
+</ul>
+<h3>Data without words</h3>
+<ul>
+  <li>Icon + number only: footprint + 6,842 · heart + 72 · battery glyph + 78% · weather glyph + 28°. Leave out km, kcal, bpm and AM/PM; use 24&nbsp;h, or a small dot for PM.</li>
+  <li>Use a closed ring for percentages (battery, step goal), an open arc for ranges, and segments for fast-changing values. Arc tracks at 15–25% brightness with the fill at full strength. Start at 12 o'clock, round caps, 6–12&nbsp;px thick, inside the inner circle.</li>
+  <li>Draw your own icon family on a 24-unit grid with one stroke weight and one corner radius, and include an outline version for AOD. Drawing your own also scores on originality and removes the need to disclose a licence.</li>
+  <li>Heart rate stays neutral: no red/green "zones", no ECG traces, nothing that looks like a diagnosis.</li>
+</ul>
+
+<h2 id="fonts">Font shortlist</h2>
+<p>All are SIL OFL 1.1. I checked them for no Reserved Font Name and no embedding restriction. OFL lets Titan embed and ship them. Outlined text in your artwork carries no OFL obligation at all.</p>
+<div class="tbl"><table>
+<tr><th>Font</th><th>Use it for</th><th>Note</th></tr>
+<tr><td>Roboto Flex</td><td>Hero time, AOD</td><td>Tabular by default. Its GRAD axis thins strokes without changing width, which suits AOD.</td></tr>
+<tr><td>Google Sans Flex</td><td>Hero time, UI</td><td>OFL since Nov 2025. Width, weight and roundness axes.</td></tr>
+<tr><td>Inter</td><td>Small data</td><td><code>tnum</code>, plus <code>ss01</code> open digits</td></tr>
+<tr><td>Atkinson Hyperlegible Next</td><td>Small data</td><td>Built to keep similar characters apart. Good for a usability story.</td></tr>
+<tr><td>B612 / B612 Mono</td><td>Instrument look</td><td>Designed for Airbus cockpit screens. Tabular.</td></tr>
+<tr><td>Antonio</td><td>Tall condensed hero</td><td>Tabular. Very tall time that takes little width.</td></tr>
+<tr><td>Barlow / Barlow Condensed</td><td>Condensed hero</td><td>Highway-sign roots</td></tr>
+<tr><td>Space Grotesk · Manrope · Outfit · Sora</td><td>Hero with character</td><td>All have <code>tnum</code>. Sora has wide digits.</td></tr>
+<tr><td>Doto</td><td>Dot-matrix hero, AOD</td><td>Monospaced. The dots light very few pixels.</td></tr>
+<tr><td>Geist / JetBrains Mono / DM Mono</td><td>Technical data</td><td>Monospaced</td></tr>
+</table></div>
+<div class="callout"><strong>Avoid:</strong> SF Pro or any Samsung system font (licensed for their own platforms only), "free for personal use" fonts, CC-BY or -NC fonts, and Orbitron, IBM Plex, Lexend and Quicksand (they carry Reserved Font Names, a needless complication). Also skip Bebas Neue and Orbitron because everyone else will be using them. DM Sans, Oswald, Kanit, Rajdhani and Teko have proportional digits only, so they need a fixed slot per digit.</div>
+<p>Put a <strong>"Font &amp; asset manifest"</strong> page in each file, outside the watch frame, listing font, version, licence and URL. Outline the final text on the export frames and keep a hidden live-text copy.</p>
+
+<h2 id="win">How to win</h2>
+<h3>What this jury rewards</h3>
+<ul>
+  <li><strong>A story before a mechanism.</strong> Titan's Head of Design for watches and wearables, Mahendra Chauhan: "We always begin with a narrative, not a mechanism." He describes a "distinctly Indian" design language drawn from textiles, crafts and their rhythm and symmetry, and calls storytelling and complications Titan's "most exciting frontiers".</li>
+  <li><strong>Titan's last design contest</strong> (with Yanko Design, 2024) went to "Aerion": a single metaphor (hour and minute as Earth and Moon, plus a local solar-time disc), an unconventional way to tell time, and still practical.</li>
+  <li><strong>Every past watch-face contest winner had the same traits:</strong> one idea you can name in a few words, restraint (one focal point), craft that holds up at 1:1 size, a designed AOD, one twist on how time is told with everything else conventional, and the face shown in use.</li>
+  <li><strong>Huawei's 466&nbsp;px designathon</strong> published its weights: Originality 30 / Functionality 30 / Aesthetics 30 / Animation 10, and it marked down entries that looked like prototypes instead of complete products. Expect Titan's four criteria to be weighted roughly equally.</li>
+  <li><strong>Gaps in Titan's own store, from user reviews:</strong> too few faces, too many paid ones, a request for "decent, good looking, minimalist" faces, and a wish for time, date, battery, steps and heart rate on one face. Titan's newest watches already generate AI wallpaper faces, so hand-crafted, data-rich, coherent faces are what's missing.</li>
+</ul>
+<h3>Clichés to avoid (the jury will see dozens of each)</h3>
+<p>Neon, cyberpunk and HUD faces · galaxy, space and planets (Titan's own Stellar line already owns "cosmic") · mesh-gradient glass blobs · fake skeleton gears · Casio/LCD/pixel-art homages · Y2K chrome · AI landscapes · mandalas · Diwali and festival faces (religious) · tricolour and Independence Day (political) · monument skylines · a thin grey sans on black with no concept behind it.</p>
+
+<h2 id="slate">Recommended concept slate</h2>
+<p>Submit <strong>6 complete entries</strong> rather than 10 half-finished ones: a weak entry dilutes your name next to your strong ones. They span both brands (Titan premium, Fastrack youth), all three formats (analog, digital, hybrid) and both moods (restrained, expressive). Each is its own idea, not a recolour of another.</p>
+<div class="concepts">
+  <div class="concept"><h3>Prahar</h3><div class="tags"><span class="tag titan">TITAN</span><span class="tag">ANALOG</span><span class="tag">FLAGSHIP</span></div>
+    <p>The Hindustani day is divided into eight 3-hour watches (prahars). The dial's tone moves through 8 light states, from dawn ochre to midnight indigo, so you sense the time of day before you read the hands. The outer ring carries 8 engraved segments, with the current one lit.</p>
+    <p>Fumé-style dial, slim baton hands, 3 icon complications at 3/6/9. AOD keeps only the hands and the current segment.</p>
+    <p class="risk">Risk: name no ragas (many are named after deities) and use no "Vedic time" framing. If the hardware can't switch backgrounds by hour, it still works as 8 colourways.</p></div>
+  <div class="concept"><h3>Wandering Hour</h3><div class="tags"><span class="tag titan">TITAN</span><span class="tag">HYBRID</span><span class="tag">FLAGSHIP</span></div>
+    <p>A digital take on the wandering-hour complication that Titan's own Stellar collection brought back. The current hour numeral travels along a 120° arc that serves as the minute scale. One element tells hour and minute.</p>
+    <p>Very legible, very much in Titan's horology tradition, and new on a smartwatch. Day/date and battery sit low and quiet.</p>
+    <p class="risk">Risk: needs a rotating-numeral asset per hour (12 images). Easy to supply, and worth showing in the asset breakdown.</p></div>
+  <div class="concept"><h3>Local Sun</h3><div class="tags"><span class="tag titan">TITAN</span><span class="tag">HYBRID · DATA</span></div>
+    <p>India runs on one clock, but the sun rises in Arunachal about two hours before Gujarat. A 24&nbsp;h sun arc shows sunrise, sunset and where the sun is now for <em>your</em> location, next to IST.</p>
+    <p>A data-visualisation idea with an Indian angle. It suits Celestor's traveller and trekker buyers.</p>
+    <p class="risk">Risk: keep it as data, not a statement for or against a time zone. Needs sunrise/sunset data; the weather feature already uses location.</p></div>
+  <div class="concept"><h3>Monsoon</h3><div class="tags"><span class="tag">FASTRACK</span><span class="tag">DIGITAL</span></div>
+    <p>Big bold digits over a surface whose rain density follows the weather: dry dots, drizzle, heavy streaks. It gives the weather complication a body. Bold colourways to match outfits.</p>
+    <p>Gen Z, expressive, made to screenshot, still glanceable.</p>
+    <p class="risk">Risk: needs a background image per weather condition (5–6). If unsupported, it still works as a fixed-mood colourway set.</p></div>
+  <div class="concept"><h3>Platform</h3><div class="tags"><span class="tag">FASTRACK</span><span class="tag">TYPOGRAPHIC</span></div>
+    <p>The language of station departure boards and split-flap displays: a 24&nbsp;h numeral system in yellow on black, with flap seams through every digit. A type-only concept built on its own digit set.</p>
+    <p>Strong originality on typography alone. Show a digit atlas (0–9) as a production asset.</p>
+    <p class="risk">Risk: no station names, no railway logo, no words. Everything lives in numerals and colour.</p></div>
+  <div class="concept"><h3>Chhaap</h3><div class="tags"><span class="tag titan">TITAN</span><span class="tag">ANALOG · ORNAMENT</span></div>
+    <p>A hand-block-print border in the Bagru or Ajrakh tradition fills the decorative outer ring, which is exactly what the kit says Zone B is for. A quiet, clean inner dial. Close to Titan's Raga line.</p>
+    <p>You draw the motif yourself, or <em>write code</em> that generates it. That counts as human authorship.</p>
+    <p class="risk">Risk: don't copy a specific living artisan's block. Keep it non-ritual. The ring is removed in AOD.</p></div>
+</div>
+<p>Reserves if time allows: a generative "your day" step trace (Fastrack, data-art), and a cricket-scoreboard numeral face. Skip kolam/rangoli (tied to ritual), Madhubani (deity imagery) and anything Panchang or Vedic-clock (religious and political).</p>
+
+<h2 id="package">What a complete package looks like</h2>
+<h3>Figma file, one per entry (mirror this structure as artboards in Illustrator)</h3>
+<ol>
+  <li><strong>Cover</strong>: hero at 10:08, name, one-line idea, colourway strip.</li>
+  <li><strong>Concept</strong>: moodboard of your own photos and references, the story, the AI disclosure.</li>
+  <li><strong>Foundations</strong>: colour styles <code>Base/60 · Secondary/30 · Accent/10</code> per colourway (as variable modes), text styles (one family, 2–3 weights), icon set, the grid (Zone A/B, 30° divisions, safe radius).</li>
+  <li><strong>Components</strong>: hour, minute and second hands with pivot coordinates, index ring, digit set 0–9, complication component with variants (default · empty "--" · zero · max · goal exceeded · low battery · charging).</li>
+  <li><strong>Watch face frames</strong>: <code>WF01_Active_A</code>, <code>WF01_AOD_A</code>, <code>WF01_Interactive</code>, 2–3 colourways, both 12&nbsp;h and 24&nbsp;h, and time states at 10:08, 12:00, 03:45 and 23:59 to prove the hands never hide data.</li>
+  <li><strong>Construction</strong>: dimensions, angles, type sizes, contrast ratios, 60-30-10 swatches with percentages.</li>
+  <li><strong>AOD</strong>: worst-case lit-pixel percentage written on each frame.</li>
+  <li><strong>Assets</strong>: the face broken into production layers (background, ring, hands, digit atlas, icons, arcs), plus 2× and 3× PNG exports.</li>
+  <li><strong>In use</strong>: a 1:1 real-size preview (about 36&nbsp;mm), a plain unbranded wrist mockup (no Titan hardware photos, no AI mockups), and an optional Smart Animate prototype covering wake, AOD and colourway swap.</li>
+  <li><strong>Manifest</strong>: fonts, icon sources, licences, AI declaration.</li>
+</ol>
+<p>Hygiene: name every layer (no "Frame 142"), delete hidden and stray layers, lock guides, test the "can edit" link in an incognito window, and run File › Package with the report checked.</p>
+
+<h3>Concept note template (200 words)</h3>
+<p>Use the brief's own four headings so the judges can tick them off. The first sentence has to carry the idea in 5–10 seconds. Write it in your own voice: jury guidance says they spot AI-written copy.</p>
+<pre><code>NAME — one-line idea.
+Design inspiration (~50 words): the insight or metaphor and where it comes from.
+Target audience (~30 words): who, which brand (Titan Smart / Fastrack), what they need at a glance.
+Key features (~70 words): how time is told; complications and placement;
+  AOD behaviour; colourways; specifics (sizes, 60-30-10).
+Unique elements (~40 words): what no other face does, and why it fits Titan.
+Fonts: X (SIL OFL). Icons: original. AI: none.</code></pre>
+
+<h2 id="galaxy">Using your Galaxy Watch 9</h2>
+<p>The Watch 9 launched on 22 July 2026 with One UI 9 Watch on Wear OS 7. The 44&nbsp;mm is 480×480 and the 40&nbsp;mm is 438×438, both about 326&nbsp;ppi. Since January 2026 every Wear OS face must use Google's Watch Face Format (declarative XML, no Kotlin canvas code).</p>
+<div class="tbl"><table>
+<tr><th>Your watch</th><th>How to preview a 466 design at true size</th></tr>
+<tr><td>44 mm · 480 px</td><td>Place the 466&nbsp;px image 1:1 on a 480 black canvas with a 7&nbsp;px border. Physical size matches within 0.2%.<br><code>magick design.png -background black -gravity center -extent 480x480 view.png</code></td></tr>
+<tr><td>40 mm · 438 px</td><td>Crop 14&nbsp;px per side for a legibility check (you lose about 1&nbsp;mm of the outer ring), or scale ×0.94 to check the composition.<br><code>magick design.png -gravity center -crop 438x438+0+0 +repage view.png</code></td></tr>
+</table></div>
+<h3>Three ways to see it on your wrist</h3>
+<ol>
+  <li><strong>5 minutes, no code:</strong> Galaxy Wearable › Watch faces › My Photo+ › Background › Gallery. Good for colour and legibility, but the system clock is drawn on top and there's no AOD control.</li>
+  <li><strong>Recommended: a private "mockup viewer" face (about 1 hour to set up, seconds per update).</strong> Start from Google's <code>wear-os-samples/WatchFaceFormat/SimpleAnalog</code>. Write <code>&lt;WatchFace width="480" height="480"&gt;</code> so 1 unit = 1&nbsp;px, add an active image, an AOD image that swaps in through <code>Variant mode="AMBIENT"</code>, and optionally live hands. Build with <code>./gradlew assembleDebug</code> and install with <code>adb install -r</code>. You get real hands, a real AOD switch and real outdoor brightness.</li>
+  <li><strong>Watch Face Studio 1.9.9 (Mac)</strong> or Google's <strong>Watch Face Designer</strong> Figma plugin, for personal faces. Both use a 450-unit canvas that scales to the device.</li>
+</ol>
+<pre><code>brew install --cask android-platform-tools
+brew install imagemagick scrcpy
+# Watch: Settings › About watch › Software info › tap Software version ×5
+#        Developer options › ADB debugging + Wireless debugging › Pair new device
+adb pair &lt;ip&gt;:&lt;pairing-port&gt;     # enter the 6-digit code
+adb connect &lt;ip&gt;:&lt;connect-port&gt;
+adb install -r mockup-viewer.apk
+adb exec-out screencap -p &gt; shot.png   # real-device screenshot</code></pre>
+<div class="callout risk"><strong>Keep contest designs off every cloud.</strong> No Play Store (not even internal testing), Galaxy Store, Samsung Remote Test Lab, or shared APK links. Build locally. A contest design on your own wrist is a private test. Everything you want to keep or publish for the Galaxy Watch must be a <em>different design</em>. Turn off Wireless debugging when you're done.</div>
+<p>Test every design for a day: indoors, in sunlight at full brightness (the panel reaches 3,000 nits and mid-tones shift), at night, and in AOD. Matteo Dini, a multiple Galaxy Store award winner, does exactly this before releasing a face.</p>
+
+<h2 id="coder">Your coder edge</h2>
+<ul>
+  <li><strong>Generative ornament you author.</strong> Python <code>drawsvg</code> or p5.js loops for guilloché, sunburst, block-print repeats and tick geometry → SVG → <code>figma.createNodeFromSvg()</code> or placed in Illustrator as editable vectors. The code is your design work. Keep it in a private git repo as proof of authorship.</li>
+  <li><strong>Automated QA:</strong> a script that takes each AOD export and reports the lit-pixel percentage, checks contrast ratios of your palette, and renders every time state (00:00–23:59) for collisions. Put the numbers on your construction pages. No other entrant will have them.</li>
+  <li><strong>Colourways as data:</strong> a small Figma plugin or Variables modes that build every colourway and state frame from one palette file, so your 60-30-10 is exact.</li>
+  <li><strong>Motion proof:</strong> an HTML canvas clock rendered to MP4 (or a Figma Smart Animate recording) showing wake → active → AOD.</li>
+  <li><strong>Digit atlases:</strong> export 0–9 into fixed-width cells, the way an RTOS watch consumes them. This is a quiet but strong "ready to ship" signal.</li>
+</ul>
+
+<h2 id="plan">9-day plan</h2>
+<ul class="days">
+  <li><span class="d">Fri 27 Nov</span><span><strong>Register</strong> on Hack2skill (you have to do this). Read the guide email; check spam. Settle the <a href="#open">open questions</a>. Pick Figma or Illustrator as your main tool. Set up a private git repo.</span></li>
+  <li><span class="d">Sat 28</span><span>Build the master template: 466 round frame, Zone A/B, 30° grid, safe radius, colour and text styles, icon grid. Draw the icon family (steps, HR, battery, weather, plus a Bluetooth status icon). Set up the Galaxy mockup viewer and adb.</span></li>
+  <li><span class="d">Sun 29</span><span><strong>Prahar</strong>: concept, dial, hands, complications. On-wrist test by evening.</span></li>
+  <li><span class="d">Mon 30</span><span><strong>Wandering Hour</strong>. Finish Prahar's AOD, states and colourways.</span></li>
+  <li><span class="d">Tue 1 Dec</span><span><strong>Monsoon</strong> + <strong>Platform</strong> (digital, faster with the template).</span></li>
+  <li><span class="d">Wed 2</span><span><strong>Local Sun</strong> + <strong>Chhaap</strong> (generate the ring pattern with code).</span></li>
+  <li><span class="d">Thu 3</span><span>Wear-test day: a full day each on the wrist, outdoors and in AOD. Fix legibility. Run the lit-pixel and contrast scripts. Construction pages.</span></li>
+  <li><span class="d">Fri 4</span><span>Package pages, wrist mockups, motion clip, concept notes in your own words, manifests. Run File › Package and check for missing fonts.</span></li>
+  <li><span class="d">Sat 5</span><span><strong>Submit</strong> the strongest four. Check the uploads.</span></li>
+  <li><span class="d">Sun 6</span><span>Submit the rest by early afternoon. Leave a buffer: the portal clock is the official clock, and late or corrupted uploads are rejected.</span></li>
+</ul>
+<div class="callout ok"><strong>Personal Galaxy faces:</strong> after 6 December, once contest work is frozen, make your own faces from <em>new</em> ideas using the same skills and the same viewer pipeline. They're yours to keep, wear and publish.</div>
+
+<h2 id="sources">Sources</h2>
+<p class="src">
+Event page: <a href="https://hack2skill.com/event/watchfacedesignchallenge2026/">hack2skill.com/event/watchfacedesignchallenge2026</a> ·
+T&amp;C (Google Doc) ·
+Design kit as posted by a participant: <a href="https://github.com/nadeem9986/titan-watchface-design">github.com/nadeem9986/titan-watchface-design</a> ·
+Titan × Yanko 2024: <a href="https://www.yankodesign.com/2024/04/05/titan-x-yanko-design-retrofuturism-challenge-announces-innovative-winning-designs/amp/">yankodesign.com</a> ·
+Mahendra Chauhan interviews: <a href="https://www.gmt-india.in/post/storytelling-and-complications-are-the-most-exciting-frontiers-for-us-mahendra-chauhan-head-of-design-watches-and-wearables-at-titan-company-ltd">gmt-india.in</a>, <a href="https://luxe.outlookindia.com/watches-jewellery/watches/interview-mahendra-chauhan-reveals-the-design-story-behind-titans-limited-edition-grandmaster-for-gukesh">Outlook Luxe</a> ·
+Titan face pipeline case studies: <a href="https://www.wiraj.com/copy-of-csr">wiraj.com</a>, <a href="https://abstrctdesign.com/titan-case-study">abstrctdesign.com</a> ·
+Huawei Designathon: <a href="https://developer.huawei.com/consumer/en/devservice/Watch_Face_Designathon_APAC_2022">developer.huawei.com</a> ·
+Wear OS watch faces: <a href="https://developer.android.com/design/ui/wear/guides/surfaces/watch-faces">developer.android.com</a> ·
+Wear quality guidelines: <a href="https://developer.android.com/docs/quality-guidelines/wear-app-quality">developer.android.com</a> ·
+Watch Face Format: <a href="https://developer.android.com/watch-face-format">developer.android.com</a> ·
+Samsung OPR guide: <a href="https://developer.samsung.com/sdp/blog/en/2024/05/07/optimizing-watch-face-battery-usage-by-reducing-on-pixel-ratio">developer.samsung.com</a> ·
+Watch Face Studio: <a href="https://developer.samsung.com/watch-face-studio/release-note.html">release notes</a> ·
+Watch Face Designer: <a href="https://developer.android.com/training/wearables/watch-face-designer">developer.android.com</a> ·
+Apple HIG complications: <a href="https://developer.apple.com/design/human-interface-guidelines/complications">developer.apple.com</a> ·
+OFL FAQ: <a href="https://openfontlicense.org/ofl-faq/">openfontlicense.org</a> ·
+Galaxy Watch 9 specs: <a href="https://www.samsung.com/sg/mobile/mobile-phone-buying-guide/galaxy-watch9-watch-ultra2-specs-features/">samsung.com</a> ·
+Matteo Dini interview: <a href="https://developer.samsung.com/sdp/blog/en/2020/05/26/best-of-galaxy-store-awards-2019-winner-matteo-dini-on-building-a-successful-brand">developer.samsung.com</a>
+</p>
+<footer>Compiled from the official page, the full T&amp;C, the design kit, and four parallel research passes. Hardware facts about Titan's rendering system are inferred, because no public SDK exists. Nothing was registered or submitted on your behalf.</footer>
+</main>
+</div>

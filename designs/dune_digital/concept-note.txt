@@ -1,0 +1,12 @@
+Dune Digital
+============
+
+Two-sentence summary:
+Dusk over layered sand dunes, with the time standing in the night sky and fading into the sunset as it meets the horizon. Two quiet dials rest on the sand for steps and heart rate.
+
+Concept note (inspiration, audience, key features, unique elements):
+Inspiration: desert evenings, when the sky turns from indigo to coral and the dunes go soft and purple. Audience: wearers who want calm, scenic faces with everyday health data. Key features: large thin digits stand on the horizon line and fade from ivory to transparent where they meet the sunset glow, so the time feels part of the landscape. Four ridge bands with fine rim light and wind ripples give depth. Two round dials sit on the sand, steps and heart rate by default, each user-selectable. Unique elements: the fade turns the numerals into a horizon element rather than an overlay; the palette shifts warm-to-cool top to bottom, guiding the eye from time to data. Always-on mode keeps only the ridge outlines and dim digits.
+
+Word count: 125
+
+Disclosure (clause 6): AI tools used: Anthropic Claude (via Claude Code) generated the layout, artwork and watch-face code for this design; the entrant directed the concept and edited it. Fonts: Outfit, SIL Open Font License 1.1, no Reserved Font Name (Google Fonts). No other third-party assets.
