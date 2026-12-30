@@ -3,7 +3,7 @@ valley folds sit between them, every facet shaded by its angle to one light from
 markers are small folded kites (the accent one at twelve), the hands are creased paper strips, and a
 faceted paper crane flies once round the rim every minute. A dog-eared paper tag carries the date."""
 from faces.lib import *
-from faces.guilloche import silhouette_shadow, tinted, shadow_part
+from faces.guilloche import smooth, silhouette_shadow, tinted, shadow_part
 
 NAME = "Origami"
 CLOCK = "ANALOG"
@@ -256,9 +256,9 @@ def crane_radius(S):
     return S * 0.398
 
 
-def crane(S, scale=1.0, facing=1, outline=None):
+def crane(S, scale=1.0, facing=1):
     """A folded paper crane seen from the side, wings raised, in its own square tile (centred).
-    facing 1 flies right, -1 flies left. Greyscale facets; outline = colour draws only the fold lines."""
+    facing 1 flies right, -1 flies left. Greyscale facets."""
     u = S / 438 * scale
     n = round(S * 0.19 * scale / 2) * 2
     im = Image.new("RGBA", (n * K, n * K), (0, 0, 0, 0))
@@ -279,10 +279,6 @@ def crane(S, scale=1.0, facing=1, outline=None):
         (((-12, 7), near_tip, (0, 9)), 255),                # near wing, folded down its middle
         (((0, 9), near_tip, (10, 7)), 214),
     ]
-    if outline:
-        for pts, _ in faces:
-            d.polygon(P(*pts), fill=(0, 0, 0, 255), outline=outline, width=round(1.3 * K))
-        return im.resize((n, n), Image.LANCZOS)
     for pts, g in faces:
         d.polygon(P(*pts), fill=(g, g, g, 255))
     for a, b in (((0, 9), near_tip), (back, tail), (front, head), ((13, 7), far_tip), (back, front)):
@@ -290,28 +286,63 @@ def crane(S, scale=1.0, facing=1, outline=None):
     return im.resize((n, n), Image.LANCZOS)
 
 
-def ambient(S):
+# ------------------------------------------------------------------------------------- always-on
+
+def night_facets(S):
+    """The folded sheet with the lamp turned low: every plane shades from its ridge into its valley,
+    the planes that face the light at the upper left catch it and the others sink into black."""
     c = S / 2
-    im, d = canvas(S, K)
-    for h in range(12):
-        if h in (0, 6):  # the crane is the twelve o'clock marker
-            continue
-        halves, _ = kite(S, h * 30, S * 0.466, S * (0.392 if h % 3 == 0 else 0.414), S * (0.040 if h % 3 == 0 else 0.030))
-        outline = [halves[0][0][0], halves[0][0][1], halves[0][0][2], halves[1][0][1]]
-        d.polygon(outline, outline=(120, 116, 112, 255), width=round(1.2 * K))
-    cx, cy, w, h = tag_geo(S)
-    d.rectangle([(cx - w / 2) * K, (cy - h / 2) * K, (cx + w / 2) * K, (cy + h / 2) * K], outline=(72, 70, 68, 255), width=K)
-    return down(im, S)
+    r1, r0, rim = _star(S)
+    z = S / 438
+    greys = {}
+    for i in range(24):
+        s = 1 if i % 2 == 0 else -1
+        mid = i * 15 + 7.5
+        greys[i] = (_facet(mid, -0.13 * s, -0.05), _facet(mid, 0.25 * s, 0.10))
+    lo, hi = min(map(min, greys.values())), max(map(max, greys.values()))
+    v = bytearray(S * S)
+    rnd = random.Random(5)
+    span = math.radians(15)
+    for y in range(S):
+        for x in range(S):
+            dx, dy = x + 0.5 - c, y + 0.5 - c
+            r = math.hypot(dx, dy)
+            if r >= rim:
+                continue
+            deg = math.degrees(math.atan2(dx, -dy)) % 360
+            i = int(deg // 15) % 24
+            frac = deg / 15 - int(deg // 15)
+            u = frac if i % 2 == 0 else 1 - frac  # 0 on the ridge, 1 in the valley
+            phi = u * span
+            edge = r1 * r0 * math.sin(span) / (r1 * math.sin(phi) + r0 * math.sin(span - phi))
+            outer = r > edge
+            g = (greys[i][outer] - lo) / (hi - lo)
+            d = math.hypot(x / z - 118, y / z - 118)
+            lamp = 1.0 - smooth(0.0, 1.0, (d - 40) / 265)
+            fold = 1.0 - 0.72 * u ** 0.8
+            # inner planes rise out of the dark centre, outer planes fall away into the rim
+            along = smooth(0.12, 1.0, r / edge) if not outer else 1.0 - 0.75 * smooth(0.0, 1.0, (r - edge) / max(1.0, rim - edge))
+            t = (6 + 88 * g ** 1.6) * fold * along * lamp * (1.0 - smooth(rim - 26 * z, rim, r))
+            v[y * S + x] = max(0, min(255, int(t + rnd.random() * 1.6) - 5))
+    g = Image.frombytes("L", (S, S), bytes(v))
+    paper = Image.merge("RGBA", (g, g, g, Image.new("L", (S, S), 255)))
+    sheen = paper.copy()
+    sheen.putalpha(Image.new("L", (S, S), 112))
+    return paper, sheen
 
 
-def outline(S, pts, col=(196, 192, 184)):
-    c = S / 2
-    im, d = canvas(S, K)
-    q = [((c + x) * K, (c - y) * K) for x, y in pts]
-    d.polygon(q, fill=(0, 0, 0, 255))
-    d.line(q + [q[0], q[1]], fill=col + (255,), width=round(1.4 * K), joint="curve")
-    d.line([q[0], q[3]], fill=tuple(v // 2 for v in col) + (255,), width=K)
-    return down(im, S)
+def dimmed(im, level):
+    """A whole paper piece with the lights down: same folds, same edges."""
+    out = im.convert("RGB").point([round(v * level) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def night_strip(S, body, glint, level=0.90):
+    """A hand: the same folded strip and crease, on a soft dark surround that parts it from the sheet."""
+    under = silhouette_shadow(body.filter(ImageFilter.MaxFilter(7)), 2.5, 230)
+    under.alpha_composite(dimmed(body, level))
+    return under, dimmed(glint, level)
 
 
 def build(S):
@@ -319,7 +350,7 @@ def build(S):
     hi, lo = relief(S)
     kites, twelve = markers(S)
     imgs = {"facets": facets(S), "hi": hi, "lo": lo, "fibres": fibres(S), "kites": kites, "twelve": twelve,
-            "tag": tag(S), "cap": cap(S), "aod": ambient(S)}
+            "tag": tag(S), "cap": cap(S)}
     both = kites.copy()
     both.alpha_composite(twelve)
     imgs["kites_sh"] = silhouette_shadow(both, 2.0, 100)
@@ -329,14 +360,18 @@ def build(S):
     for key, (body, glint, pts) in (("hour", hours), ("minute", mins)):
         imgs[key], imgs[f"{key}_glint"] = body, glint
         imgs[f"{key}_sh"] = silhouette_shadow(body, 3.0 if key == "hour" else 3.6, 105 if key == "hour" else 90)
-        imgs[f"{key}_aod"] = outline(S, pts)
+        imgs[f"{key}_aod"], imgs[f"{key}_aod_glint"] = night_strip(S, body, glint)
     for key, facing in (("crane_r", 1), ("crane_l", -1)):
         imgs[key] = crane(S, 1.0, facing)
         pad = 8
         tile = Image.new("RGBA", (imgs[key].width + 2 * pad,) * 2, (0, 0, 0, 0))
         tile.alpha_composite(imgs[key], (pad, pad))
         imgs[f"{key}_sh"] = silhouette_shadow(tile, 2.6, 105)
-    imgs["crane_aod"] = crane(S, 1.0, 1, outline=(150, 140, 132, 255))
+    imgs["aod_paper"], imgs["aod_sheen"] = night_facets(S)
+    imgs["aod_kites"] = dimmed(kites, 0.56)
+    imgs["crane_aod"] = dimmed(imgs["crane_r"], 0.66)
+    imgs["aod_tag"] = dimmed(imgs["tag"], 0.40)
+    imgs["aod_cap"] = dimmed(imgs["cap"], 0.70)
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
     cx, cy, w, h = tag_geo(S)
@@ -390,11 +425,21 @@ def build(S):
             orbit("_sh", 6, 10),
             orbit("", idx=3),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), date("#ff8c8880"),
-                             turn("hour_aod", hour_expr), turn("minute_aod", min_expr),
-                             part_image("crane_aod", round(c - imgs["crane_aod"].width / 2),
-                                        round(c - R - imgs["crane_aod"].width / 2), imgs["crane_aod"].width,
-                                        imgs["crane_aod"].height)], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_paper", S), 0),
+            tinted(full_image("aod_sheen", S), 1),
+            tinted(full_image("aod_kites", S), 5),
+            tinted(full_image("aod_tag", S), 5),
+            date("#ff000000"),
+            turn("hour_aod", hour_expr, 5),
+            turn("hour_aod_glint", hour_expr),
+            turn("minute_aod", min_expr, 5),
+            turn("minute_aod_glint", min_expr),
+            tinted(full_image("aod_cap", S), 3),
+            tinted(part_image("crane_aod", round(c - imgs["crane_aod"].width / 2),
+                              round(c - R - imgs["crane_aod"].width / 2), imgs["crane_aod"].width,
+                              imgs["crane_aod"].height), 3),
+        ], "ambient"),
     ])
     configs, strings = theme_config(THEMES, label="Paper")
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}

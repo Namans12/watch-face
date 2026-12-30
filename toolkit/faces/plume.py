@@ -4,7 +4,7 @@ over one another with soft shadows. The heart of the dial falls into deep shade 
 gold hands live. Two faint iridescence layers cross-fade with wrist tilt, so the colour slides from
 green-gold to blue-violet the way real feathers do."""
 from faces.lib import *
-from faces.guilloche import facet_hand, metal_cap, outline_hand, shadow, shadow_part, silhouette_shadow, smooth
+from faces.guilloche import facet_hand, metal_cap, shadow, shadow_part, silhouette_shadow, smooth
 
 NAME = "Plume"
 CLOCK = "ANALOG"
@@ -266,12 +266,14 @@ def _calm(S):
     return m
 
 
-def dial(S):
+def dial(S, keep_feathers=None):
     base = radial(S, [(0, "#05100e"), (0.6, "#081a17"), (1, "#030807")], cy=S * 0.62, radius=S * 0.66, dither=1.4).convert("RGBA")
     gl_a = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     gl_b = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     for i, (ang, dist, rad) in enumerate(FAN):
         f, a, b = feather(S, ang, dist, rad, 11 + i * 7)
+        if keep_feathers is not None:
+            keep_feathers.append(f)
         base.alpha_composite(_drop(f, S, 190))
         base.alpha_composite(f)
         keep = f.getchannel("A").point(lambda v: 255 - v)
@@ -325,39 +327,73 @@ def hand(S, L, w, tail):
     return keyed, seg
 
 
-def ambient(S):
-    c = S / 2
+# how much of each feather's light stays on the always-on view, in FAN order: the crown brightest
+NIGHT = (0.56, 0.56, 0.68, 0.68, 0.84, 0.84, 1.0)
+
+
+def _night_weight(S, ang, dist, rad):
+    """Where the lamp still falls on one feather: the eye, a soft fringe of barbs round it, a breath down the shaft."""
+    n = S // 2
+    R = rad * S
+    sh = Shaft(S, ang, dist, 0)
+    (ex, ey), (tx, ty) = sh.eye, sh.t
     bx, by = _base(S)
-    im, d = canvas(S)
-    for ang, dist, rad in FAN:  # the eyes as hairline rings
-        sh = Shaft(S, ang, dist, 0)
-        ex, ey = sh.eye
-        tx, ty = sh.t
-        for la, wb, col in ((1.0, 0.96, (112, 86, 40)), (0.38, 0.45, (36, 96, 104))):
-            pts = []
-            for i in range(49):
-                q = i / 48 * math.tau
-                a_, b_ = math.cos(q) * la * rad * S, math.sin(q) * wb * rad * S
-                pts.append(((ex + tx * a_ - ty * b_) * K, (ey + ty * a_ + tx * b_) * K))
-            d.line(pts, fill=col + (255,), width=round(1.1 * K))
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.453, h * 30)
-        x1, y1 = polar(c, c, S * 0.481, h * 30)
-        d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=(170, 144, 86, 255), width=round((3 if h % 3 == 0 else 1.6) * K))
-    return down(im, S)
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for j in range(n):
+        for i in range(n):
+            x, y = (i + 0.5) * S / n - ex, (j + 0.5) * S / n - ey
+            d = math.hypot((x * tx + y * ty) / (1.12 * R), (y * tx - x * ty) / (1.04 * R))
+            eye = smooth(1.02, 0.36, d)
+            fringe = 0.24 * smooth(1.9, 0.8, d)
+            u = math.hypot(x + ex - bx, y + ey - by) / (dist * S)
+            stem = 0.34 * smooth(0.3, 0.9, u) * smooth(2.6, 1.0, d)
+            px[i, j] = int(255 * min(1.0, max(eye, fringe, stem)))
+    m = m.resize((S, S), Image.BICUBIC)
+    # the quill and the barbs that hug it, dying away towards the root, so each eye stays a feather
+    quill = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(quill)
+    steps = 40
+    for i in range(steps):
+        u = i / steps
+        d.line([sh.at(sh.eye_s * u)[0], sh.at(sh.eye_s * (u + 1 / steps))[0]], fill=int(255 * smooth(0.2, 0.75, u)),
+               width=round(S * 0.016))
+    return ImageChops.lighter(m, quill.filter(ImageFilter.GaussianBlur(S * 0.006)))
+
+
+def ambient(S, feathers):
+    """The same seven feathers, barb for barb, with the lights turned down, and the gold markers."""
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    for (ang, dist, rad), k, f in zip(FAN, NIGHT, feathers):
+        w = _night_weight(S, ang, dist, rad).point(lambda v: int(v * k * 0.64))
+        lay = ImageChops.multiply(f.convert("RGB"), Image.merge("RGB", (w,) * 3)).convert("RGBA")
+        lay.putalpha(f.getchannel("A"))
+        out.alpha_composite(lay)
+    rgb = out.convert("RGB").point([0 if v < 11 else v for v in range(256)] * 3).convert("RGBA")
+    rgb.alpha_composite(_dim(marks(S), 0.68))
+    return rgb
+
+
+def _dim(im, k):
+    """The same layer, turned down."""
+    out = im.point(lambda v: int(v * k))
+    out.putalpha(im.getchannel("A"))
+    return out
 
 
 def build(S):
-    rgb, gl_a, gl_b = dial(S)
+    feathers = []
+    rgb, gl_a, gl_b = dial(S, feathers)
     imgs = {"dial": rgb, "glint_a": gl_a, "glint_b": gl_b, "marks": marks(S)}
-    imgs["hour"], hs = hand(S, S * 0.265, S * 0.043, S * 0.055)
-    imgs["minute"], ms = hand(S, S * 0.425, S * 0.033, S * 0.07)
+    imgs["hour"], _ = hand(S, S * 0.265, S * 0.043, S * 0.055)
+    imgs["minute"], _ = hand(S, S * 0.425, S * 0.033, S * 0.07)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.8, 190)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.0, 175)
     imgs["cap"] = metal_cap(S, S * 0.022, [(0, "#7a5a22"), (0.5, "#dcb868"), (1, "#fff4cc")], rim="#3a2a0e")
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline_hand(S, [hs], col=(214, 182, 112))
-    imgs["minute_aod"] = outline_hand(S, [ms], col=(214, 182, 112))
+    imgs["aod"] = ambient(S, feathers)
+    imgs["hour_aod"] = _dim(imgs["hour"], 0.84)
+    imgs["minute_aod"] = _dim(imgs["minute"], 0.84)
+    imgs["cap_aod"] = _dim(imgs["cap"], 0.72)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -373,7 +409,7 @@ def build(S):
             shadow_part("hour_sh", S, hour_expr, 4, 6), shadow_part("minute_sh", S, min_expr, 6, 9),
             rotating("hour", S, hour_expr), rotating("minute", S, min_expr), full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod"), full_image("cap_aod", S)], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene}
     import mock_face

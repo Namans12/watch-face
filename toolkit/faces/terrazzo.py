@@ -3,20 +3,22 @@ A fine brass inlay ring and twelve inlaid brass bars mark the time, two chunky m
 a brass pip rides the ring once a minute, and the date is a small round inlay at six.
 Three stones: Clay, Sage and Night."""
 from faces.lib import *
+from faces.guilloche import mul
 
 NAME = "Terrazzo"
 CLOCK = "ANALOG"
 
-#          stone     sage-chip  clay-chip  ochre-chip  dark-chip  blush-chip  hour hand  minute hand
+#          stone     sage-chip  clay-chip  ochre-chip  dark-chip  blush-chip  hour hand  minute hand  | always-on hour, minute
 THEMES = [
-    ("Clay", ["#f2eadd", "#98a98a", "#c6704e", "#d4a24b", "#4a4540", "#e3ae9d", "#35302e", "#b4573a"]),
-    ("Sage", ["#e8e9dd", "#748e70", "#a9bb9c", "#c7ae66", "#46524a", "#dcc5ac", "#2b382f", "#56735a"]),
-    ("Night", ["#2b2926", "#627663", "#a25a42", "#ab8540", "#bdb5a8", "#8e675f", "#ece4d6", "#d5774e"]),
+    ("Clay", ["#f2eadd", "#98a98a", "#c6704e", "#d4a24b", "#4a4540", "#e3ae9d", "#35302e", "#b4573a", "#cdc1b3", "#d2704a"]),
+    ("Sage", ["#e8e9dd", "#748e70", "#a9bb9c", "#c7ae66", "#46524a", "#dcc5ac", "#2b382f", "#56735a", "#c3d2bf", "#7da383"]),
+    ("Night", ["#2b2926", "#627663", "#a25a42", "#ab8540", "#bdb5a8", "#8e675f", "#ece4d6", "#d5774e", "#d9d1c2", "#d5774e"]),
 ]
 ODDS = [0.24, 0.22, 0.17, 0.14, 0.23]  # share of chips per colour
 
 K = 3
 RING, BAR0, BAR1 = 0.447, 0.366, 0.420
+NIGHT = 0.53  # brightness of a centre stone on always-on
 DATE_Y, DATE_R = 0.232, 0.053  # offset below centre and radius of the date inlay
 
 
@@ -65,6 +67,10 @@ def chips(S):
     rnd = random.Random(47)
     layers = [Image.new("L", (S * K, S * K), 0) for _ in ODDS]
     draws = [ImageDraw.Draw(m) for m in layers]
+    # always-on: the same stones, each dimmed as a whole, thinning out from the centre to black
+    n_layers = [Image.new("L", (S * K, S * K), 0) for _ in ODDS]
+    n_glow = [Image.new("L", (S * K, S * K), 0) for _ in ODDS]
+    thin = random.Random(12)
     placed = []
     deck = []
 
@@ -97,8 +103,14 @@ def chips(S):
                 pts.append(((x + px * math.cos(rot) - py * math.sin(rot)) * K, (y + px * math.sin(rot) + py * math.cos(rot)) * K))
             i = pick()
             draws[i].polygon(pts, fill=255)
+            far = math.hypot(x - c, y - c) / c
+            level = NIGHT * max(0.0, 1 - (far / 0.94) ** 2)
+            here = thin.random() < 1 - 0.8 * max(0.0, min(1.0, (far - 0.24) / 0.46))
+            if here and level > 0.11 and r > 3.8 * u:
+                ImageDraw.Draw(n_layers[i]).polygon(pts, fill=255)
+                ImageDraw.Draw(n_glow[i]).polygon(pts, fill=round(255 * level))
     keep = ImageChops.invert(inlay_mask(S, K))
-    out = []
+    out, night = [], []
     for i, m in enumerate(layers):
         a = down(ImageChops.multiply(m, keep), S)
         # mineral texture inside each chip
@@ -106,7 +118,18 @@ def chips(S):
         im = v.convert("RGBA")
         im.putalpha(a)
         out.append(im)
-    return out
+        # premultiplied level over coverage, so a dimmed chip keeps clean edges
+        na = down(ImageChops.multiply(n_layers[i], keep), S)
+        g = down(n_glow[i], S)
+        px, pa = g.load(), down(n_layers[i], S).load()
+        for y in range(S):
+            for x in range(S):
+                if pa[x, y]:
+                    px[x, y] = min(255, px[x, y] * 255 // pa[x, y])
+        dim = ImageChops.multiply(v, g).convert("RGBA")
+        dim.putalpha(na)
+        night.append(dim)
+    return out, night
 
 
 def sheen(S):
@@ -145,13 +168,14 @@ def brass(S, k):
     return g.resize((S * k, S * k), Image.BICUBIC).convert("RGBA")
 
 
-def inlays(S):
+def inlays(S, ring=True):
     c = S / 2
     k = 4
     m = Image.new("L", (S * k, S * k), 0)
     d = ImageDraw.Draw(m)
     R = S * RING + S * 0.0032
-    d.ellipse([(c - R) * k, (c - R) * k, (c + R) * k, (c + R) * k], outline=255, width=round(S * 0.0064 * k))
+    if ring:
+        d.ellipse([(c - R) * k, (c - R) * k, (c + R) * k, (c + R) * k], outline=255, width=round(S * 0.0064 * k))
     for h in range(12):
         a, b = bar_ends(S, h)
         offs = (-S * 0.0125, S * 0.0125) if h == 0 else (0,)
@@ -251,22 +275,29 @@ def dome(S, cx, cy, R):
     return big.resize((S, S), Image.LANCZOS)
 
 
-def hand_aod(S, length, tail, w0, w1, col):
-    k = 4
-    m = capsule(S, k, length, tail, w0, w1)
-    edge = ImageChops.subtract(m, capsule(S, k, length - 1.7, tail - 1.7, w0 - 3.4, w1 - 3.4))
-    out = Image.new("RGBA", m.size, col + (0,))
-    out.putalpha(edge)
-    return out.resize((S, S), Image.LANCZOS)
+def night_date(S):
+    """The date inlay with the light off: its brass rim caught from the upper left, a dark stone face."""
+    c = S / 2
+    cy = c + S * DATE_Y
+    im = mul(date_inlay(S), (176, 176, 176))
+    k = 6
+    r = S * (DATE_R - 0.0085)
+    m = Image.new("L", (S * k, S * k), 0)
+    ImageDraw.Draw(m).ellipse([(c - r) * k, (cy - r) * k, (c + r) * k, (cy + r) * k], fill=255)
+    face = Image.new("RGBA", (S, S), (20, 17, 14, 0))
+    face.putalpha(m.resize((S, S), Image.LANCZOS))
+    im.alpha_composite(face)
+    return im
 
 
 def build(S):
     c = S / 2
     u = S / 438
     imgs = {"stone": stone(S), "sheen": sheen(S), "inlays": inlays(S), "date": date_inlay(S), "cap": dome(S, c, c, S * 0.024)}
-    cl = chips(S)
+    cl, night = chips(S)
     for i, im in enumerate(cl):
         imgs[f"chips{i}"] = im
+        imgs[f"night{i}"] = night[i]
     H = (S * 0.245, S * 0.054, S * 0.054, S * 0.060)
     M = (S * 0.385, S * 0.068, S * 0.041, S * 0.038)
     imgs["hour"] = hand(S, *H)
@@ -276,15 +307,12 @@ def build(S):
     imgs["cap_sh"] = shadow(S, imgs["cap"], 130, 0.006)
     imgs["pip"] = dome(S, c, c - S * RING, S * 0.0145)
     imgs["pip_sh"] = shadow(S, imgs["pip"], 140, 0.006)
-    imgs["hour_aod"] = hand_aod(S, *H, (168, 160, 148))
-    imgs["minute_aod"] = hand_aod(S, *M, (190, 112, 80))
-    ai, ad = canvas(S)
-    for h in range(12):
-        a, b = bar_ends(S, h)
-        ad.line([a[0] * SS, a[1] * SS, b[0] * SS, b[1] * SS], fill=(140, 114, 68, 255), width=round(bar_width(S, h) * 0.7 * SS))
-    r = S * 0.016
-    ad.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], fill=(150, 122, 72, 255))
-    imgs["aod"] = down(ai, S)
+    for k in ("hour", "minute"):
+        imgs[f"{k}_aod"] = imgs[k]
+        imgs[f"{k}_cut"] = shadow(S, imgs[k], 255, 0.008)
+    imgs["marks_aod"] = mul(inlays(S, ring=False), (188, 180, 164))
+    imgs["date_aod"] = night_date(S)
+    imgs["cap_aod"] = mul(imgs["cap"], (205, 200, 190))
 
     size = round(25 * u)
     f = font("Outfit", size, wght=500)
@@ -294,6 +322,11 @@ def build(S):
     cy = c + S * DATE_Y + 0.5
     date = text(c - S * 0.07, cy - (box[1] + box[3]) / 2, S * 0.14, bh, "%s", ["[DAY]"], size=bh,
                 family="terrazzo_date", bitmap=True)
+
+    nimgs, nxml, _ = bitmap_font("terrazzo_night", "0123456789", f, hexrgb("#cfc6b6"), pad=0)
+    imgs.update(nimgs)
+    night_day = text(c - S * 0.07, cy - (box[1] + box[3]) / 2, S * 0.14, bh, "%s", ["[DAY]"], size=bh,
+                     family="terrazzo_night", bitmap=True)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -322,9 +355,15 @@ def build(S):
             part_image("pip_sh", *off(0.006, 0.009), S, S, inner=SECOND_GLIDE),
             full_image("pip", S, SECOND_GLIDE),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), turn("hour_aod", hour_expr), turn("minute_aod", min_expr)], "ambient"),
+        group("ambient", S, [
+            *[tinted(full_image(f"night{i}", S), i + 1) for i in range(len(night))],
+            full_image("marks_aod", S), full_image("date_aod", S), night_day,
+            turn("hour_cut", hour_expr), tinted(turn("hour_aod", hour_expr), 8),
+            turn("minute_cut", min_expr), tinted(turn("minute_aod", min_expr), 9),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
-    spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings, "bitmap_fonts": bxml}
+    spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings, "bitmap_fonts": bxml + nxml}
     from mock_face import render
     spec["preview"] = render("terrazzo", S, "10:08:32", spec=spec).convert("RGB")
     return spec

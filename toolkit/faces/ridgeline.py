@@ -4,6 +4,7 @@ lume blocks, and a ballistic-canvas dial with a stitched centre seam. A forged-i
 mounted across the lower dial, its base following the curve of the case. Skeletonised sword hands, a slim seconds hand with a lozenge tip, a stamped date plate.
 Warm white, Rescue orange, Glacier blue or Aurora green."""
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Ridgeline"
 CLOCK = "ANALOG"
@@ -501,20 +502,20 @@ BACK = {
     "spurs": [((-140, 26), (-166, 88), (-142, 92), (-128, 84)), ((141, 14), (130, 66), (152, 76), (168, 64))],
 }
 MAIN = {
-    "sky": [(-180, 68), (-128, 41), (-112, 38), (-80, 13), (-50, 39), (-34, 37), (-6, 15), (14, 19), (68, -37), (86, -20), (98, -18),
+    "sky": [(-180, 68), (-128, 41), (-112, 38), (-80, 9), (-50, 39), (-34, 37), (-6, 10), (14, 19), (64, -20), (80, -5), (93, -4),
             (132, 15), (148, 11), (180, 44)],
     "creases": [(0, [(-180, DEEP)]), (3, [(-72, 40), (-86, 74), (-74, DEEP)]), (4, [(-40, 62), (-46, 104), (-36, DEEP)]),
-                (8, [(58, -4), (75, 27), (55, 68), (66, DEEP)]), (11, [(117, 42), (125, DEEP)]), (12, [(141, 40), (156, 74), (148, DEEP)]),
+                (8, [(54, 10), (71, 36), (52, 72), (62, DEEP)]), (11, [(117, 42), (125, DEEP)]), (12, [(141, 40), (156, 74), (148, DEEP)]),
                 (13, [(180, DEEP)])],
-    "spurs": [((-112, 40), (-146, 112), (-118, 120), (-102, 110)), ((-6, 17), (-32, 98), (-6, 108), (10, 94)),
-              ((40, 12), (16, 84), (38, 96), (50, 74)), ((91, -10), (86, 58), (102, 72), (116, 56))],
+    "spurs": [((-112, 40), (-146, 112), (-118, 120), (-102, 110)), ((-6, 12), (-32, 98), (-6, 108), (10, 94)),
+              ((38, 6), (16, 84), (38, 96), (50, 74)), ((85, -1), (80, 62), (98, 74), (114, 58))],
 }
 FRONT = {
-    "sky": [(-180, 104), (-126, 68), (-100, 89), (-84, 87), (-52, 66), (-14, 95), (4, 92), (28, 104), (72, 74), (96, 92), (126, 70), (180, 106)],
-    "creases": [(0, [(-180, DEEP)]), (1, [(-118, 98), (-130, 122), (-116, DEEP)]), (2, [(-90, 118), (-96, DEEP)]),
-                (4, [(-44, 98), (-60, 130), (-46, DEEP)]), (7, [(20, 128), (26, DEEP)]), (8, [(78, 104), (66, 136), (78, DEEP)]),
-                (9, [(104, 120), (98, DEEP)]), (10, [(120, 98), (134, 124), (124, DEEP)]), (11, [(180, DEEP)])],
-    "spurs": [((-22, 102), (-38, 156), (-12, 166), (2, 152)), ((48, 100), (34, 150), (52, 162), (64, 146)), ((-84, 100), (-100, 146), (-78, 150), (-70, 138))],
+    "sky": [(-180, 108), (-134, 74), (-112, 92), (-66, 52), (-48, 70), (-36, 69), (4, 112), (34, 104), (56, 90), (74, 95), (116, 66), (180, 112)],
+    "creases": [(0, [(-180, DEEP)]), (1, [(-126, 104), (-138, 126), (-124, DEEP)]), (2, [(-108, 120), (-112, DEEP)]),
+                (3, [(-58, 88), (-78, 126), (-56, DEEP)]), (6, [(-4, 136), (4, DEEP)]), (8, [(60, 114), (46, 140), (58, DEEP)]),
+                (9, [(80, 122), (74, DEEP)]), (10, [(112, 96), (128, 126), (112, DEEP)]), (11, [(180, DEEP)])],
+    "spurs": [((-37, 71), (-46, 146), (-24, 156), (-10, 134)), ((56, 92), (34, 148), (54, 162), (68, 142)), ((-66, 55), (-100, 132), (-82, 142), (-70, 120))],
 }
 
 
@@ -606,13 +607,22 @@ def relief(A, base, spec, seed, tones, snow=None, halo=0.7):
     return sil
 
 
+BACK_TONES = ((76, 85, 100), (50, 57, 69), (34, 39, 50), (20, 23, 31))
+MAIN_TONES = ((136, 145, 158), (78, 85, 97), (52, 59, 72), (27, 31, 40))
+FRONT_TONES = ((124, 128, 134), (68, 72, 82), (44, 49, 61), (21, 25, 33))
+SNOW = [(6, -46), (124, -46), (124, 22), (103, 5), (94, 29), (82, 9), (74, 38), (63, 17), (51, 37), (43, 18), (30, 35), (20, 20), (10, 25)]
+
+
 def badge(S):
     A = Art(S)
     im, _ = A.layer()
-    relief(A, im, BACK, 1103, ((76, 85, 100), (50, 57, 69), (34, 39, 50), (20, 23, 31)), halo=0.6)
-    relief(A, im, MAIN, 2207, ((136, 145, 158), (78, 85, 97), (52, 59, 72), (27, 31, 40)),
-           snow=[(10, -60), (128, -60), (128, 10), (107, -7), (98, 18), (86, -2), (78, 27), (67, 5), (55, 26), (47, 6), (34, 27), (24, 9), (12, 17)])
-    relief(A, im, FRONT, 3301, ((104, 111, 122), (62, 68, 79), (36, 41, 51), (18, 21, 28)), halo=0.55)
+    relief(A, im, BACK, 1103, BACK_TONES, halo=0.6)
+    relief(A, im, MAIN, 2207, MAIN_TONES, snow=SNOW)
+    # valley haze: a pale band behind the front hills, so the two ranges part in depth
+    haze, hd = A.mask()
+    hd.line(A.pts([(x, y - 3) for x, y in FRONT["sky"]]), fill=255, width=A.w(20), joint="curve")
+    A.paint(im, ImageChops.multiply(A.blur(haze, 8), im.getchannel("A")), (150, 170, 196), 0.34)
+    relief(A, im, FRONT, 3301, FRONT_TONES, halo=0.55)
     for x in (-44, 44):
         rivet(A, im, x, 150, 4.2)
     # the rehaut's step shades the top-left edge of the plate too
@@ -700,18 +710,6 @@ def sword(S, L, half, tail, lume_from):
     return body, sh
 
 
-def outline_hand(S, L, half, tail):
-    A = Art(S)
-    prof = hand_outline(L, half, tail)
-    right = [(w, -r) for r, w in prof]
-    full = right + [(-x, y) for x, y in right[::-1]]
-    im, d = A.layer()
-    d.polygon(A.pts(full), fill=(0, 0, 0, 255))
-    d.line(A.pts(full + full[:1]), fill=(158, 162, 170, 255), width=A.w(1.6), joint="curve")
-    d.line([A.P(0, -(L - 32)), A.P(0, -(L - 12))], fill=(196, 196, 190, 255), width=A.w(2.6))
-    return down(im, S)
-
-
 def seconds(S):
     """(steel shaft, lume lozenge, shadow). The lozenge is separate so the theme can tint it."""
     A = Art(S)
@@ -750,21 +748,73 @@ def cap(S):
 
 # ====================================================================== always-on
 
-def ambient(S):
+def crest_fade(S, sky, depth, floor=150.0):
+    """Grey mask: full just under a skyline, falling to black `depth` below it and towards height `floor`."""
+    u = S / 438
+    m = Image.new("L", (S, S), 0)
+    px = m.load()
+    for i in range(S):
+        x = (i + 0.5) / u - C
+        for (x0, y0), (x1, y1) in zip(sky, sky[1:]):
+            if x0 <= x <= x1:
+                break
+        else:
+            continue
+        top = y0 + (y1 - y0) * (x - x0) / max(1e-6, x1 - x0)
+        side = max(0.0, min(1.0, (160 - abs(x)) / 45))
+        for j in range(S):
+            y = (j + 0.5) / u - C
+            v = max(0.0, 1 - max(0.0, y - top) / depth) * max(0.0, min(1.0, (floor - y) / 50))
+            px[i, j] = round(255 * v ** 1.2 * side)
+    return m
+
+
+def night_range(S):
+    """The same forged range with the lights down: shaded faces under each crest, sinking into black."""
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for spec, seed, tones, snow, level, depth in ((BACK, 1103, BACK_TONES, None, 0.44, 20),
+                                                   (MAIN, 2207, MAIN_TONES, SNOW, 0.80, 42),
+                                                   (FRONT, 3301, FRONT_TONES, None, 0.36, 34)):
+        A = Art(S)
+        im, _ = A.layer()
+        relief(A, im, spec, seed, tones, snow=snow, halo=0.6)
+        im = lights_down(down(im, S), level=level, black=0.17, sat=0.7)
+        fade = crest_fade(S, spec["sky"], depth)
+        if snow:  # the snow cap stays whole: it is what says "summit"
+            u = S / 438
+            cap_m = Image.new("L", (S, S), 0)
+            ImageDraw.Draw(cap_m).polygon([((C + x) * u, (C + y) * u) for x, y in snow], fill=190)
+            fade = ImageChops.lighter(fade, cap_m.filter(ImageFilter.GaussianBlur(3 * u)))
+        rgb = ImageChops.multiply(im.convert("RGB"), Image.merge("RGB", [fade] * 3)).convert("RGBA")
+        rgb.putalpha(im.getchannel("A"))
+        out.alpha_composite(rgb)
+    return out
+
+
+def night_bezel(S):
+    """A hint of the gunmetal bezel where the light falls, at the upper left only."""
     A = Art(S)
-    im, d = A.layer()
-    for h in range(12):
-        r0 = 150 if h % 3 == 0 else 158
-        for t in ((-5, 5) if h == 0 else (0,)):
-            ux, uy = polar(0, 0, 1, h * 30)
-            d.line([A.P(ux * r0 - uy * t, uy * r0 + ux * t), A.P(ux * 175 - uy * t, uy * 175 + ux * t)],
-                   fill=(132, 132, 128, 255), width=A.w(3.4 if h % 3 == 0 else 2.2))
-    # the skyline alone, inside the hour marks
-    inner = [(x, y) for x, y in MAIN["sky"] if math.hypot(x, y) < 140]
-    d.line(A.pts(inner), fill=(96, 108, 124, 255), width=A.w(1.4), joint="curve")
-    d.line(A.pts([(x, y) for x, y in FRONT["sky"] if math.hypot(x, y) < 140]), fill=(70, 78, 92, 255), width=A.w(1.1), joint="curve")
-    d.rounded_rectangle([*A.P(-45, DATE_Y - 16), *A.P(45, DATE_Y + 16)], radius=A.w(5), outline=(70, 72, 76, 255), width=A.w(1.1))
-    return down(im, S)
+    im, _ = A.layer()
+    bezel(A, im)
+    im = lights_down(down(im, S), level=0.46, black=0.48)
+    fade = conic_fill(Art(S), lambda a: (255 * max(0.0, math.cos(math.radians(a + 45))) ** 8,) * 3).convert("L").resize((S, S), Image.LANCZOS)
+    rgb = ImageChops.multiply(im.convert("RGB"), Image.merge("RGB", [fade] * 3)).convert("RGBA")
+    rgb.putalpha(im.getchannel("A"))
+    return rgb
+
+
+def ambient(S, marks, lume, date_plate):
+    """(background, lume of the batons, to be tinted). Everything is the lit artwork, turned down."""
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    im.alpha_composite(night_bezel(S))
+    im.alpha_composite(night_range(S))
+    im.alpha_composite(lights_down(marks, level=0.52, black=0.24))
+    im.alpha_composite(lights_down(date_plate, level=0.36, black=0.22))
+    px = im.convert("RGB").point(lambda v: 0 if v < 8 else v)
+    dim = lume.copy()
+    dim.paste(lume.convert("RGB").point(lambda v: v * 158 // 255), (0, 0))
+    dim.putalpha(lume.getchannel("A"))
+    return px, dim
 
 
 # ====================================================================== scene
@@ -815,8 +865,10 @@ def build(S):
     sec, sec_lume, sec_sh = seconds(S)
     imgs = {"bg": down(base, S).convert("RGB"), "marks": down(marks, S), "lume": down(lume, S), "badge": badge(S),
             "plate": plate(S), "hour": hour, "hour_sh": hour_sh, "minute": minute, "minute_sh": minute_sh,
-            "sec": sec, "sec_lume": sec_lume, "sec_sh": sec_sh, "cap": cap(S), "aod": ambient(S),
-            "hour_aod": outline_hand(S, 108, 12.0, 24), "minute_aod": outline_hand(S, 160, 8.6, 28)}
+            "sec": sec, "sec_lume": sec_lume, "sec_sh": sec_sh, "cap": cap(S),
+            "hour_aod": night_hand(hour), "minute_aod": night_hand(minute)}
+    imgs["aod"], imgs["lume_aod"] = ambient(S, imgs["marks"], imgs["lume"], imgs["plate"])
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -831,7 +883,7 @@ def build(S):
     date = text(round(S / 2 - 43 * u), round(S / 2 + DATE_Y * u - date_h * u / 2), round(86 * u), round(date_h * u),
                 "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=round(20 * u), color="#f6ead0", weight="BOLD")
     live_date = date.replace('color="#fff6ead0"', f'color="{cfg(5)}"')
-    dim_date = date.replace('color="#fff6ead0"', 'color="#ff8e8e88"')
+    dim_date = live_date.replace('alpha="255"', 'alpha="165"', 1)
 
     scene = "\n    ".join([
         group("active", S, [
@@ -851,7 +903,8 @@ def build(S):
             tinted(glide("sec_lume"), 4),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), dim_date, hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [full_image("aod", S), tinted(full_image("lume_aod", S), 3), dim_date,
+                              hands(S, "hour_aod", "minute_aod"), full_image("cap_aod", S)], "ambient"),
     ])
     configs, strings = themes()
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}

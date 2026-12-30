@@ -4,16 +4,16 @@ amber back-light and a domed glass, painted needle hands on a domed black hub an
 needle. Two inset gauges: fuel E to F (the watch battery) and steps in thousands (0 to 10).
 The date turns up on a pair of odometer drums."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, tinted, shadow_part, column
+from faces.guilloche import smooth, shadow, silhouette_shadow, tinted, shadow_part, column, mul
 
 NAME = "Roadster"
 CLOCK = "ANALOG"
 
-# dial lacquer, printed ink, painted hands, seconds / gauge needles
+# dial lacquer, printed ink, painted hands, seconds / gauge needles, always-on ink, always-on lacquer sheen
 THEMES = [
-    ("Black", ["#19191b", "#eadfc0", "#f4ecd6", "#e0301f"]),
-    ("Cream", ["#eee1bf", "#261e15", "#241d17", "#c4261a"]),
-    ("British green", ["#14432e", "#ece1c0", "#f4ecd4", "#ee4326"]),
+    ("Black", ["#19191b", "#eadfc0", "#f4ecd6", "#e0301f", "#eadfc0", "#4c4a50"]),
+    ("Cream", ["#eee1bf", "#261e15", "#241d17", "#c4261a", "#f2e2b4", "#8a7440"]),
+    ("British green", ["#14432e", "#ece1c0", "#f4ecd4", "#ee4326", "#e4e4c4", "#2c9a68"]),
 ]
 
 K = SS
@@ -394,14 +394,6 @@ def needle_hand(S, L, base_w, tip_w, tail, tail_w):
     return down(im, S), pts
 
 
-def hand_outline(S, L, pts, col):
-    c = S / 2
-    im, d = canvas(S)
-    poly = [(0, -L)] + pts + [(-x, y) for x, y in reversed(pts)]
-    d.polygon([((c + x) * K, (c + y) * K) for x, y in poly], outline=col + (255,), width=round(1.5 * K))
-    return down(im, S)
-
-
 def hub(S):
     """Domed black hub with a tiny chrome screw."""
     c = S / 2
@@ -456,20 +448,85 @@ def glass(S):
 
 # ---------------------------------------------------------------- always-on
 
-def ambient_dial(S):
+def night_print(S):
+    """The printed numerals and hour marks alone (white, tinted with the always-on ink)."""
     c = S / 2
     k = 4
     im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    f = font("Outfit", S * 0.096 * k, wght=300)
+    f = font("Outfit", S * 0.096 * k, wght=520)
     for h in range(1, 13):
         x, y = polar(c, c, S * 0.320, h * 30)
-        _text_at(d, x, y, str(h), f, (132, 124, 106, 255), k)
+        _text_at(d, x, y, str(h), f, (255, 255, 255, 255), k)
     for h in range(12):
-        x0, y0 = polar(c, c, S * 0.392, h * 30)
+        x0, y0 = polar(c, c, S * 0.382, h * 30)
         x1, y1 = polar(c, c, S * 0.412, h * 30)
-        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(120, 114, 98, 255), width=round(1.8 * k))
+        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(255, 255, 255, 255), width=round(3.4 * k))
     return down(im, S)
+
+
+def _window_light(S, chrome, cx, cy, gain, back):
+    """Chrome with the lamp off: only what the upper-left window still catches, with a faint return
+    lower right, falling smoothly to black everywhere else."""
+    out = chrome.copy()
+    px = out.load()
+    rnd = random.Random(12)
+    x0, y0, x1, y1 = chrome.getchannel("A").getbbox()
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            r, g, b, a = px[x, y]
+            if not a:
+                continue
+            ang = math.atan2(y + 0.5 - cy(x, y), x + 0.5 - cx(x, y))
+            w = max(0.0, math.cos(ang + 2.25)) ** 3.4 + back * max(0.0, math.cos(ang - 0.9)) ** 6
+            n = rnd.random()
+            col = []
+            for v in (r, g, b):
+                t = v / 255
+                col.append(max(0, int(255 * gain * w * t ** 1.5 - 5 + n)))
+            px[x, y] = (col[0], col[1], col[2], a)
+    return out
+
+
+def night_bezel(S, lit):
+    c = S / 2
+    return _window_light(S, lit, lambda x, y: c, lambda x, y: c, 0.44, 0.24)
+
+
+def night_gauges(S):
+    """The two instruments at rest: the upper-left glint of each chrome ring and its scale marks,
+    without needles, figures or legends."""
+    cs = _gauge_centres(S)
+    near = lambda x: cs[0] if x < S / 2 else cs[1]
+    out = _window_light(S, gauge_bezels(S), lambda x, y: near(x)[0], lambda x, y: near(x)[1], 0.85, 0.7)
+    k = 4
+    R = S * G_R
+    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for (cx, cy), n in zip(cs, (4, 4)):
+        for i in range(n + 1):
+            a = _gauge_angle(i / n)
+            x0, y0 = polar(cx, cy, R * (0.66 if i % 2 == 0 else 0.74), a)
+            x1, y1 = polar(cx, cy, R * 0.90, a)
+            col = (170, 48, 34, 255) if cx < S / 2 and i == 0 else (128, 120, 100, 255)
+            d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=col, width=round(2.6 * k))
+    out.alpha_composite(down(im, S))
+    return out
+
+
+def night_sheen(S):
+    """A breath of lacquer under the lamp, upper left (white, tinted with the dial's colour)."""
+    c = S / 2
+    R = S * DIAL
+    rnd = random.Random(5)
+
+    def f(x, y):
+        dx, dy = (x - c) / R, (y - c) / R
+        d = math.hypot(dx + 0.45, dy + 0.52)
+        v = max(0.0, 1 - d / 0.66) ** 1.5 * 80 * (1 - smooth(0.8, 1.0, math.hypot(dx, dy)))
+        v = max(0.0, v - 4 + rnd.random())
+        return (v, v, v)
+    return field(S, f, dither=0.0).convert("RGBA")
 
 
 def build(S):
@@ -480,13 +537,17 @@ def build(S):
     drum_imgs, bf, dh = drum_glyphs(S)
     imgs.update(drum_imgs)
     HL, ML = S * 0.245, S * 0.398
-    imgs["hour"], hp = needle_hand(S, HL, S * 0.040, S * 0.012, S * 0.070, S * 0.020)
-    imgs["minute"], mp = needle_hand(S, ML, S * 0.029, S * 0.008, S * 0.085, S * 0.017)
+    imgs["hour"], _ = needle_hand(S, HL, S * 0.040, S * 0.012, S * 0.070, S * 0.020)
+    imgs["minute"], _ = needle_hand(S, ML, S * 0.029, S * 0.008, S * 0.085, S * 0.017)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6, 135)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.4, 125)
-    imgs["aod"] = ambient_dial(S)
-    imgs["hour_aod"] = hand_outline(S, HL, hp, (196, 186, 160))
-    imgs["minute_aod"] = hand_outline(S, ML, mp, (196, 186, 160))
+    imgs["aod"] = night_print(S)
+    imgs["aod_sheen"] = night_sheen(S)
+    imgs["aod_bezel"] = night_bezel(S, imgs["bezel"])
+    imgs["aod_gauges"] = night_gauges(S)
+    imgs["aod_hub"] = mul(imgs["hub"], (210, 210, 210))
+    for key in ("hour", "minute"):
+        imgs[key + "_cut"] = silhouette_shadow(imgs[key].filter(ImageFilter.MaxFilter(5)), 2.0, 255)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -512,6 +573,7 @@ def build(S):
     pin = (f'<PartDraw x="0" y="0" width="{S}" height="{S}"><Ellipse x="{c - 2}" y="{c - 2}" width="4" height="4">'
            f'<Fill color="{cfg(3)}"/></Ellipse></PartDraw>')
 
+    night_date = drum_xml(S, dh).replace('alpha="255"', 'alpha="185"')
     configs, strings = theme_config(THEMES, label="Dial")
     scene = "\n    ".join([
         group("active", S, [
@@ -537,7 +599,19 @@ def build(S):
             full_image("bezel", S),
             full_image("glass", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_sheen", S), 5),
+            full_image("aod_bezel", S),
+            full_image("aod_gauges", S),
+            tinted(part_image("aod", 0, 0, S, S, alpha=150), 4),
+            night_date,
+            part_image("frame", 0, 0, S, S, alpha=105),
+            rotating("hour_cut", S, hour_expr),
+            tinted(rotating("hour", S, hour_expr), 4),
+            rotating("minute_cut", S, min_expr),
+            tinted(rotating("minute", S, min_expr), 4),
+            full_image("aod_hub", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "bitmap_fonts": bf, "configs": configs, "strings": strings}
     import mock_face

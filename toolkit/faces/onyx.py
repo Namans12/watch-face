@@ -4,6 +4,7 @@ onto the stone, gold-leaf (feuille) hands, a hairline gold seconds hand and a ti
 date at three. Nothing else."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Onyx"
 CLOCK = "ANALOG"
@@ -128,7 +129,7 @@ def _window_box(S):
     return round(cx - ww / 2), round(S / 2 - wh / 2), ww, wh
 
 
-def indices(S):
+def indices(S, flat=False):
     lay, d = canvas(S)
     for h in range(12):
         if h == 3:
@@ -149,6 +150,8 @@ def indices(S):
     ImageDraw.Draw(hole).rounded_rectangle([wx * SS, wy * SS, (wx + ww) * SS, (wy + wh) * SS], radius=2 * SS, fill=255)
     fr.putalpha(ImageChops.subtract(fr.getchannel("A"), hole))
     out.alpha_composite(down(fr, S))
+    if flat:
+        return out
     sh = _shadow(out, 1, 3, 1.8, 120)
     b = _bounce(out, 0, 2, 3.2, 70)
     b.alpha_composite(sh)
@@ -172,7 +175,7 @@ def window(S):
     return down(lay, S)
 
 
-def leaf(S, L, W, tail, fold=0.0):
+def leaf(S, L, W, tail, shade_on=True):
     """Gold-leaf (feuille) hand at 12: a slim spear-shaped leaf, split by a centre ridge into a lit
     and a shaded facet, each with reflective banding, a bright bevel and a pierced-leaf outline."""
     c = S / 2
@@ -204,16 +207,37 @@ def leaf(S, L, W, tail, fold=0.0):
     d.line(P(right), fill=_gold(0.2), width=max(1, int(0.8 * SS)))
     d.line(P([(c, c - L * 0.97), (c, c - tail * 0.2)]), fill=_gold(0.97), width=max(1, int(0.6 * SS)))
     out = down(im, S)
-    return _shadow(out, 2, 4, 3.0, 150)
+    return _shadow(out, 2, 4, 3.0, 150) if shade_on else out
 
 
-def hand_outline(S, L, W, tail, col=(150, 120, 46)):
+# ---------------------------------------------------------------- always-on: the same stone by moonlight
+
+def night_stone(S):
+    """The lit dial's window reflection, with the same curved edge, as a thin sheet of moonlight that
+    dies away into true black, with the slim second reflection just beyond it."""
     c = S / 2
-    im, d = canvas(S)
-    pts = [(-tail, 0.2 * W), (0.12 * L, 0.62 * W), (0.30 * L, 0.92 * W), (0.50 * L, W), (0.68 * L, 0.80 * W), (0.84 * L, 0.44 * W), (L, 0.0)]
-    poly = [(c + w, c - t) for t, w in pts] + [(c - w, c - t) for t, w in pts[::-1]]
-    d.polygon([(x * SS, y * SS) for x, y in poly], outline=col + (255,), width=int(1.5 * SS))
-    return down(im, S)
+
+    def f(x, y):
+        dx, dy = (x - c) / c, (y - c) / c
+        r = math.hypot(dx, dy)
+        p = dx * -0.62 + dy * -0.78
+        q = -dx * -0.78 + dy * -0.62
+        edge = 0.18 - 0.30 * q * q
+        s = p - edge
+        reach = math.exp(-((q + 0.08) / 0.66) ** 2) * (1 - _smooth(0.88, 0.99, r))  # brightest mid-curve, gone at both ends
+        sheet = _smooth(-0.02, 0.012, s)
+        v = sheet * (62 * math.exp(-max(0.0, s) * 9.0) + 11 * math.exp(-max(0.0, s) * 3.0)) * reach
+        s2 = p - (edge - 0.17)
+        v += _smooth(-0.015, 0.0, s2) * (1 - _smooth(0.012, 0.03, s2)) * 30 * reach
+        return (v * 0.91, v * 0.97, v * 1.12)
+    return field(S, f, dither=0.6).point(lambda v: 0 if v < 8 else v)
+
+
+def night_gold(part, lo=70, hi=196, glow=70):
+    """A gold part in the dark: the same facets, dimmed, with a soft warm glow on the stone."""
+    out = _bounce(part, 0, 0, 3.0, glow)
+    out.alpha_composite(night_hand(part, lo=lo, hi=hi, halo=0))
+    return out
 
 
 def cap(S):
@@ -262,18 +286,16 @@ def build(S):
     imgs["hour"] = leaf(S, S * 0.265, S * 0.026, S * 0.05)
     imgs["minute"] = leaf(S, S * 0.415, S * 0.021, S * 0.06)
 
-    # ambient: twelve dim gold ticks and outlined hands on black
-    ai, ad = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.42, h * 30)
-        x1, y1 = polar(c, c, S * 0.452, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(150, 120, 46, 255), width=int((2.2 if h % 3 == 0 else 1.5) * SS))
-    imgs["aod"] = down(ai, S)
-    imgs["hour_aod"] = hand_outline(S, S * 0.265, S * 0.026, S * 0.05)
-    imgs["minute_aod"] = hand_outline(S, S * 0.415, S * 0.021, S * 0.06)
+    # always-on: the same stone by moonlight, solid gold hands, markers and date
+    imgs["aod_dial"] = night_stone(S)
+    imgs["aod_marks"] = night_gold(indices(S, flat=True), lo=62, hi=176, glow=55)
+    imgs["hour_aod"] = night_gold(leaf(S, S * 0.265, S * 0.026, S * 0.05, shade_on=False), lo=86, hi=214)
+    imgs["minute_aod"] = night_gold(leaf(S, S * 0.415, S * 0.021, S * 0.06, shade_on=False), lo=86, hi=214)
+    imgs["cap_aod"] = night_hand(cap(S), lo=70, hi=190, halo=0)
 
     wx, wy, ww, wh = _window_box(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=19, color="#e9c25e", weight="MEDIUM")
+    night_date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=19, color="#a98c45", weight="MEDIUM")
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
     scene = "\n    ".join([
@@ -287,6 +309,12 @@ def build(S):
             seconds_hand(S),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            full_image("aod_dial", S),
+            full_image("aod_marks", S),
+            night_date,
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": _preview(S, imgs)}

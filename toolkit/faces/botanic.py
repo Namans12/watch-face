@@ -4,6 +4,7 @@ antique-brass leaf hands, brass pin-heads at the hours, a small serif date, and 
 travels once a minute round the inner edge."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Botanic"
 CLOCK = "ANALOG"
@@ -316,15 +317,35 @@ def hand_shadow(S, hand):
     return out
 
 
-def hand_aod(S, length, width, neck):
-    c = S / 2
-    k = 4
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    left, right = leaf_outline(S, length, width, neck)
-    d.line([(x * k, y * k) for x, y in left + right[::-1]], fill=(184, 154, 100, 255), width=int(1.4 * k))
-    d.line([(c * k, c * k), (c * k, (c - neck) * k)], fill=(184, 154, 100, 255), width=int(1.8 * k))
-    return im.resize((S, S), Image.LANCZOS)
+def soft_floor(img, floor=6, seed=12):
+    """Bring a dim layer down to true black continuously: subtract a small floor and dither, never a cut."""
+    rgb = img.convert("RGB").point(lambda v: max(0, round((v - floor) * 255 / (255 - floor))))
+    lit = rgb.convert("L").point(lambda v: 255 if v else 0)
+    noise = Image.frombytes("L", img.size, random.Random(seed).randbytes(img.width * img.height)).point(lambda v: 127 + v % 3)
+    grain = ImageChops.add(rgb, Image.merge("RGB", [noise] * 3), 1, -128)
+    out = Image.new("RGBA", img.size, (0, 0, 0, 255))
+    out.paste(grain, (0, 0), lit)
+    return out
+
+
+def night_wreath(S, lit):
+    """Always-on: the same leaves and blossoms in moonlight, brightest at the upper left, falling to black."""
+    base = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    base.alpha_composite(lit)
+    art = lights_down(base, level=0.96, black=0.115, sat=0.92).convert("RGB")
+    n = 110
+    m = Image.new("L", (n, n))
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            u, v = (x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1
+            d = math.hypot(u + 0.62, v + 0.62)  # distance from the moonlit shoulder
+            t = max(0.0, min(1.0, (d - 0.45) / 1.75))
+            dot = max(0.0, 1 - math.hypot(u + 0.92, v) / 0.34)  # the unread dot sits at nine: ease off there
+            px[x, y] = int(255 * (1 - t * t * (3 - 2 * t)) ** 1.15 * (1 - 0.62 * min(1.0, dot * 1.6)))
+    fall = m.resize((S, S), Image.BICUBIC)
+    out = ImageChops.multiply(art, Image.merge("RGB", [fall.point(lambda v: round(v * 0.90)), fall.point(lambda v: round(v * 0.98)), fall]))
+    return soft_floor(out)
 
 
 def cap(S):
@@ -376,16 +397,18 @@ def build(S):
     imgs["minute"] = leaf_hand(S, *M, stem=S * 0.012, tail=S * 0.068)
     imgs["hour_sh"] = hand_shadow(S, imgs["hour"])
     imgs["minute_sh"] = hand_shadow(S, imgs["minute"])
-    imgs["hour_aod"] = hand_aod(S, *H)
-    imgs["minute_aod"] = hand_aod(S, *M)
+    # always-on: the same wreath in moonlight, the same solid leaf hands, small gold dots
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=92, hi=214, halo=190)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=92, hi=214, halo=190)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=70, hi=190, halo=0)
+    aod = night_wreath(S, imgs["wreath"])
     ai, ad = canvas(S)
     for h in range(12):
-        x, y = polar(c, c, S * 0.42, h * 30)
-        r = S * (0.0095 if h % 3 == 0 else 0.0058)
-        ad.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=(150, 126, 82, 255))
-    r = S * 0.014
-    ad.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], fill=(160, 134, 86, 255))
-    imgs["aod"] = down(ai, S)
+        x, y = polar(c, c, S * 0.318, h * 30)
+        r = S * (0.0092 if h % 3 == 0 else 0.0058)
+        ad.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=(172, 144, 92, 255))
+    aod.alpha_composite(down(ai, S))
+    imgs["aod"] = aod
 
     size = round(25 * u)
     f = font("Fraunces", size, wght=420, opsz=36, soft=50)
@@ -402,6 +425,7 @@ def build(S):
     date = text(c - S * 0.2, cy - (box[1] + box[3]) / 2, S * 0.4, bh, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"],
                 size=bh, color="#ffffff", family="botanic_date", bitmap=True)
 
+    night_date = date.replace('alpha="255"', 'alpha="185"', 1)
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
 
@@ -422,7 +446,13 @@ def build(S):
             turn("minute", min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), turn("hour_aod", hour_expr), turn("minute_aod", min_expr)], "ambient"),
+        group("ambient", S, [
+            full_image("aod", S),
+            night_date,
+            turn("hour_aod", hour_expr),
+            turn("minute_aod", min_expr),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings, "bitmap_fonts": bxml}
     from mock_face import render

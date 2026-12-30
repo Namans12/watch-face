@@ -13,6 +13,7 @@ from PIL import ImageStat
 
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand, smooth
 
 NAME = "Emerald"
 CLOCK = "ANALOG"
@@ -237,15 +238,6 @@ def shadow_of(spr, blur, alpha):
     return sh.filter(ImageFilter.GaussianBlur(blur))
 
 
-def outline_of(spr, col=(150, 170, 156), thick=1):
-    a = spr.getchannel("A").point(lambda v: 255 if v > 90 else 0)
-    big = a.filter(ImageFilter.MaxFilter(2 * thick + 1))
-    edge = ImageChops.subtract(big, a)
-    out = Image.new("RGBA", spr.size, col + (255,))
-    out.putalpha(edge)
-    return out
-
-
 def sub_gauge_xml(S, res, R, shadow=False):
     """The sub-dial hand as a battery gauge: E (-120 degrees) at 0 %, over the top, to F (+120) at 100 %."""
     cx, cy = _pt(S, *SUB_PIV)
@@ -304,19 +296,114 @@ def date_window(S):
     return ax, ay, bx - ax, by - ay
 
 
-def ambient_layer(S):
+# ---------------------------------------------------------------- always-on: the same watch in a dark room
+
+def _weight(S, fn):
+    """L mask from fn(r, angle) -> 0..1, with r as a share of the half size and angle clockwise from twelve."""
+    n = S // 2
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        dy = (y + 0.5) / n * 2 - 1
+        for x in range(n):
+            dx = (x + 0.5) / n * 2 - 1
+            px[x, y] = round(255 * max(0.0, min(1.0, fn(math.hypot(dx, dy), math.atan2(dx, -dy)))))
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _lit_by(rgb, mask, level):
+    """`rgb` scaled by `level`, kept where `mask` is white."""
+    return ImageChops.multiply(rgb.point([min(255, round(v * level)) for v in range(256)] * 3), Image.merge("RGB", [mask] * 3))
+
+
+def _black_below(rgb, floor=8):
+    keep = rgb.convert("L").point(lambda v: 255 if v >= floor else 0)
+    return Image.composite(rgb, Image.new("RGB", rgb.size, (0, 0, 0)), keep)
+
+
+def _upper_left(r, a, r0, r1=1.0, power=3):
+    """Weight of the bezel light: a band r0..r1, strongest towards half past ten."""
+    band = smooth(r0 - 0.015, r0 + 0.015, r) * (1 - smooth(r1 - 0.012, r1 + 0.004, r))
+    return band * max(0.0, math.cos(a - math.radians(315))) ** power
+
+
+def _markers(S, spec):
+    """Mask of the applied hour markers: {hour: (inner r, outer r, inner half width, outer half width)} in px at 438."""
+    k = S / 438
+    m = Image.new("L", (S * 4, S * 4), 0)
+    d = ImageDraw.Draw(m)
+    for h, (r0, r1, w0, w1) in spec.items():
+        s, c_ = math.sin(math.radians(h * 30)), -math.cos(math.radians(h * 30))
+        d.polygon([((219 + s * r - c_ * w) * k * 4, (219 + c_ * r + s * w) * k * 4)
+                   for r, w in ((r0, w0), (r0, -w0), (r1, -w1), (r1, w1))], fill=255)
+    return m.resize((S, S), Image.LANCZOS)
+
+
+def night_dial(S):
+    """Greyscale (tinted live with the dial colour): the sunburst as a deep glow that falls to black, and the
+    sunken gauge disc as a faint real recess."""
     k = _k(S)
+    art = _load("emerald_dial.png", S).convert("RGB")
+    glow = _weight(S, lambda r, a: max(0.0, 1 - (r / 0.56) ** 2) ** 1.3)
+    out = _lit_by(art, glow, 0.68)
+    cx, cy = _pt(S, *SUB_C)
+    R = SUB_R * k
+    N = 4
+    disc = Image.new("L", (S * N, S * N), 0)
+    ImageDraw.Draw(disc).ellipse([(cx - R) * N, (cy - R) * N, (cx + R) * N, (cy + R) * N], fill=255)
+    disc = disc.resize((S, S), Image.LANCZOS)
+    out = Image.composite(_lit_by(out, disc, 0.45), out, disc)
+    lip = Image.new("L", (S * N, S * N), 0)
+    ImageDraw.Draw(lip).arc([(cx - R) * N, (cy - R) * N, (cx + R) * N, (cy + R) * N], -15, 120, fill=255, width=round(2.2 * N))
+    lip = lip.filter(ImageFilter.GaussianBlur(2)).resize((S, S), Image.LANCZOS)
+    out = ImageChops.lighter(out, lip.point(lambda v: v * 170 // 255).convert("RGB"))
+    # ease the last steps into true black, so the glow has no visible edge
+    out = out.point([0 if v <= 20 else round((v - 20) * 52 / 32) if v < 52 else v for v in range(256)] * 3)
+    return circle_clip(out)
+
+
+def night_furniture(S, fur):
+    """Lume batons, the steel-and-gold lugs, the date frame and the bezel light, on transparency."""
+    art = Image.new("RGB", (S, S), (0, 0, 0))
+    art.paste(fur, (0, 0), fur.getchannel("A"))
+    # lume and polished steel inside the bezel: the dark shelf falls away
+    inner = _weight(S, lambda r, a: 1 - smooth(0.806, 0.816, r))
+    out = _lit_by(lights_down(art, 1.0, 0.36, sat=0.95).convert("RGB"), inner, 0.60)
+    lugs = Image.new("L", (S * 4, S * 4), 0)
+    d = ImageDraw.Draw(lugs)
+    for box in ((143, 9, 202, 96), (236, 9, 295, 96)):
+        d.rectangle([v * S / 438 * 4 for v in box], fill=255)
+    lugs = lugs.resize((S, S), Image.LANCZOS)
+    gold = lights_down(art, 1.0, 0.34, sat=1.15).convert("RGB")
+    out = ImageChops.lighter(out, _lit_by(gold, lugs, 0.62))
+    rim = _weight(S, lambda r, a: _upper_left(r, a, 0.935, 0.968, 6))
+    out = ImageChops.lighter(out, _lit_by(art, rim, 0.48))
+    x0, y0, x1, y1 = WIN
+    ax, ay = _pt(S, x0, y0)
+    bx, by = _pt(S, x1, y1)
+    frame = Image.new("L", (S, S), 0)
+    fd = ImageDraw.Draw(frame)
+    fd.rectangle([ax, ay, bx, by], fill=255)
+    out = ImageChops.lighter(out, _lit_by(art, frame, 0.42))
+    wx, wy, ww, wh = date_window(S)
+    ImageDraw.Draw(out).rectangle([wx + 1, wy + 1, wx + ww - 1, wy + wh - 1], fill=(0, 0, 0))
+    out = circle_clip(_black_below(out))
+    res = out.convert("RGBA")
+    res.putalpha(out.convert("L").point(lambda v: min(255, v * 9)))
+    return res
+
+
+def night_cap(S):
+    """The hub by night: a greyscale boss (tinted with the seconds colour) round a dark pin."""
     c = S / 2
-    im, d = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, 520 * k, h * 30)
-        x1, y1 = polar(c, c, 665 * k, h * 30)
-        w = 2.4 if h % 3 == 0 else 1.6
-        d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(140, 176, 152, 255), width=int(w * SS))
-    # thin bezel ring
-    r = S * 0.4985
-    d.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], outline=(54, 60, 58, 255), width=int(1.2 * SS))
-    return down(im, S)
+    N = 8
+    r = 35.5 * _k(S)
+    rp = max(2, 10.5 * _k(S))
+    im = Image.new("RGBA", (S * N, S * N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for rr, v in ((r, 190), (r - 1.2, 150), (rp, 90), (rp - 1.1, 30)):
+        d.ellipse([(c - rr) * N, (c - rr) * N, (c + rr) * N, (c + rr) * N], fill=(v, v, v, 255))
+    return im.resize((S, S), Image.LANCZOS)
 
 
 def build(S):
@@ -339,12 +426,16 @@ def build(S):
     imgs["subh"] = sub
     imgs["subh_sh"] = shadow_of(sub, 1.2, 150)
     imgs["hub"] = hub(S)
-    imgs["aod"] = ambient_layer(S)
-    imgs["hour_aod"] = outline_of(hour)
-    imgs["minute_aod"] = outline_of(minute)
+    # always-on: the same watch with the lights down (glow tinted live, lumed hands)
+    imgs["aod_dial"] = night_dial(S)
+    imgs["aod_furn"] = night_furniture(S, fur)
+    imgs["hour_aod"] = night_hand(hour, lo=70, hi=214)
+    imgs["minute_aod"] = night_hand(minute, lo=70, hi=214)
+    imgs["cap_aod"] = night_cap(S)
 
     wx, wy, ww, wh = date_window(S)
     date = text(wx - 4, wy + wh / 2 - 21, ww + 8, 42, "%s", ["[DAY]"], size=round(S * 0.0575), color="#e8ece8", weight="MEDIUM")
+    night_date = date.replace("#e8ece8", "#aab4ac")
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
     configs, strings = theme_config(THEMES, label="Dial")
@@ -369,7 +460,8 @@ def build(S):
             second_hand(S, cfg(1)),
             second_cap(S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [tinted_(full_image("aod_dial", S), 0), full_image("aod_furn", S), night_date,
+                             hands(S, "hour_aod", "minute_aod"), tinted_(full_image("cap_aod", S), 1)], "ambient"),
     ])
 
     # picker preview: 10:08:32

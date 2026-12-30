@@ -369,7 +369,7 @@ def bezel(S):
     return im.resize((S, S), Image.LANCZOS)
 
 
-def markers(S, aod=False):
+def markers(S):
     c = S / 2
     k = 4
     im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
@@ -380,9 +380,6 @@ def markers(S, aod=False):
 
         def E(o, r):
             return [(x + o - r) * k, (y + o - r) * k, (x + o + r) * k, (y + o + r) * k]
-        if aod:
-            d.ellipse(E(0, R * 0.55), fill=(172, 144, 88, 255))
-            continue
         d.ellipse(E(1.8, R + 1.2), fill=(0, 4, 20, 120))
         d.ellipse(E(0, R + 1.1), fill=(40, 26, 4, 255))
         for f, v, o in ((1.0, 0.45, 0), (0.82, 0.70, -0.05), (0.56, 0.86, -0.16), (0.24, 1.0, -0.30)):
@@ -439,40 +436,133 @@ def leaf_hand(S, L, w, tail):
     return out.resize((S, S), Image.LANCZOS)
 
 
-def hand_outline(S, L, w, tail):
-    """Always-on: the same leaf, black inside a dimmer gold rim."""
+# ------------------------------------------------------------------------------------ always-on
+
+def _field(S, fn, n=73):
+    """A smooth brightness field: fn(x, y) in 438 px units, 0-1."""
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * max(0.0, min(1.0, fn((i + 0.5) / n * 438, (j + 0.5) / n * 438)))) for j in range(n) for i in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def _dim(im, level, field=None, floor=4):
+    """Lights turned down: RGB over black times level and a smooth field, dithered, with a small floor
+    taken off so that every fade reaches true black without an edge. Returns an opaque-on-black cut-out."""
+    im = im.convert("RGBA")
+    rgb = Image.new("RGB", im.size, (0, 0, 0))
+    rgb.paste(im, (0, 0), im)
+    rgb = rgb.point([round(v * level) for v in range(256)] * 3)
+    if field is not None:
+        rgb = ImageChops.multiply(rgb, Image.merge("RGB", [field] * 3))
+    rnd = random.Random(5)
+    noise = Image.frombytes("L", im.size, bytes(rnd.choice((0, 1, 1, 2)) for _ in range(im.width * im.height)))
+    rgb = ImageChops.add(rgb, Image.merge("RGB", [noise] * 3), 1.0, -1)
+    rgb = ImageChops.subtract(rgb, Image.new("RGB", im.size, (floor,) * 3))
+    out = rgb.convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def night_leaf(S, L, w, tail):
+    """Always-on: the same leaf hand, solid: navy enamel inside the same gold rim, lit from the upper left."""
     core, outer = _leaf_masks(S, L, w, tail, S * 3.0 / 438)
-    inner = outer.filter(ImageFilter.MinFilter(13))
-    im = Image.new("RGBA", outer.size, (0, 0, 0, 255))
-    im.putalpha(outer)
-    ring = Image.new("RGBA", outer.size, (212, 180, 108, 255))
-    ring.putalpha(ImageChops.subtract(outer, inner))
-    im.alpha_composite(ring)
-    return im.resize((S, S), Image.LANCZOS)
+    N = outer.width
+    halo = Image.new("RGBA", (N, N), (0, 0, 0, 255))
+    halo.putalpha(outer)
+    out = silhouette_shadow(halo, 7, 235)
+    ramp_y = Image.linear_gradient("L").resize((N, N))
+    gold = Image.composite(Image.new("RGBA", (N, N), (186, 148, 76, 255)), Image.new("RGBA", (N, N), (244, 214, 136, 255)), ramp_y)
+    gold.putalpha(outer)
+    out.alpha_composite(gold)
+    navy = Image.composite(Image.new("RGBA", (N, N), (20, 30, 70, 255)), Image.new("RGBA", (N, N), (40, 58, 112, 255)), ramp_y)
+    c = N // 2
+    ImageDraw.Draw(navy).line([c, c - int(L * 0.80 * 4), c, c - int(L * 0.40 * 4)], fill=(76, 100, 164, 255), width=6)
+    navy.putalpha(core)
+    out.alpha_composite(navy)
+    return out.resize((S, S), Image.LANCZOS)
+
+
+# each cell keeps its lit end and lets its shaded end sink (alpha untouched)
+_deepen = [round(255 * (v / 255) ** 1.7) for v in range(256)] * 3 + list(range(256))
+
+
+def night(S, fill, wire, wave, clouds, wires):
+    """The enamel glowing low between gold wires that catch the light unevenly."""
+    def lamp(x, y):  # one light from the upper left, over the crane
+        return 1.12 - 0.95 * _smooth((math.hypot(x - 145, y - 115) - 30) / 170)
+
+    def sea(x, y):  # only the upper waves and the clouds, gone before the sides and the bottom
+        side = _smooth((206 - abs(x - 219)) / 110)
+        return side * (1.0 - _smooth((y - 312) / 62))
+
+    def cloud_fade(x, y):
+        return _smooth((212 - math.hypot(x - 219, y - 219)) / 70)
+
+    enamel = fill.copy()
+    a = enamel.getchannel("A")
+    lift = Image.new("RGB", enamel.size, (3, 7, 24))  # the black enamel still holds a deep blue
+    enamel = ImageChops.add(enamel.convert("RGB"), lift).convert("RGBA")
+    enamel.putalpha(a)
+    bird = _dim(enamel.point(_deepen), 0.37, _field(S, lamp))
+    bird.alpha_composite(_dim(wire, 0.52, _field(S, lamp)))
+    shade = silhouette_shadow(bird, 0.6, 255)
+    shade.alpha_composite(bird)
+
+    cm = clouds.getchannel("A")
+    is_cloud = cm.point(lambda v: 255 if v > 8 else 0).filter(ImageFilter.MaxFilter(5))
+    sea_field = _field(S, sea)
+    cloud_field = _field(S, cloud_fade)
+    both = Image.composite(cloud_field, sea_field, is_cloud)
+    return {"aod_wave": _dim(wave, 0.12, sea_field), "aod_cloud": _dim(clouds, 0.085, cloud_field),
+            "aod_wires": _dim_wires(wires, both), "aod_bird": shade}
+
+
+def _dim_wires(wires, field):
+    """Gold wire whose brightness follows the field; where it dies away it turns clear, not black."""
+    out = _dim(wires, 0.17, field)
+    out.putalpha(ImageChops.multiply(wires.getchannel("A"), field.point(lambda v: min(255, v * 3))))
+    return out
+
+
+def night_bezel(S):
+    """The gold bezel where the lamp still reaches it: a soft crescent at the upper left."""
+    def f(x, y):
+        a = math.degrees(math.atan2(x - 219, 219 - y))  # -45 is the upper left
+        return _smooth(1 - abs((a + 38 + 180) % 360 - 180) / 62)
+    return _dim(bezel(S), 0.13, _field(S, f, 147), floor=5)
 
 
 def build(S):
     bird = crane(S)
     wave, clouds, wires = scenery(S)
-    art = bird.out(bird.fill)
-    art.alpha_composite(bird.out(bird.wire))
+    # the crane is moved right so that beak to toes sits on the centre line
+    move = lambda im: im.transform(im.size, Image.AFFINE, (1, 0, -round(S * 14 / 438), 0, 1, 0))
+    fill, wire = move(bird.out(bird.fill)), move(bird.out(bird.wire))
+    art = fill.copy()
+    art.alpha_composite(wire)
     sh = Image.new("RGBA", art.size, (0, 4, 30, 0))
     sh.putalpha(ImageChops.offset(art.getchannel("A"), 6, 10).filter(ImageFilter.GaussianBlur(5)).point(lambda v: v * 120 // 255))
     sh.alpha_composite(art)
-    aod_bird = bird.out(bird.wire)
-    aod_bird.putalpha(aod_bird.getchannel("A").point(lambda v: v * 84 // 255))
     imgs = {"sky": sky(S), "horizon": horizon_light(S), "wind": wind_wires(S), "wave": wave, "cloud": clouds,
             "wires": wires, "crane": sh, "gloss": gloss(S), "bezel": bezel(S), "markers": markers(S),
-            "cap": metal_cap(S, S * 0.023, [(0, "#7a581a"), (0.5, "#e2bc68"), (1, "#fff6d2")], rim="#14102a"),
-            "aod_bird": aod_bird, "aod_marks": markers(S, True)}
+            "cap": metal_cap(S, S * 0.023, [(0, "#7a581a"), (0.5, "#e2bc68"), (1, "#fff6d2")], rim="#14102a")}
+    imgs.update(night(S, fill, wire, wave, clouds, wires))
+    imgs["aod_bezel"] = night_bezel(S)
+    imgs["aod_marks"] = _dim(markers(S), 0.74, floor=0)
+    imgs["aod_cap"] = _dim(imgs["cap"], 0.85, floor=0)
     H = (S * 0.258, S * 0.0205, S * 0.064)
     M = (S * 0.398, S * 0.0148, S * 0.080)
     imgs["hour"] = leaf_hand(S, *H)
     imgs["minute"] = leaf_hand(S, *M)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.4, 145)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.6, 135)
-    imgs["hour_aod"] = hand_outline(S, *H)
-    imgs["minute_aod"] = hand_outline(S, *M)
+    imgs["hour_aod"] = night_leaf(S, *H)
+    imgs["minute_aod"] = night_leaf(S, *M)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -497,8 +587,16 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod_bird", S), full_image("aod_marks", S),
-                             hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_wave", S), 1),
+            tinted(full_image("aod_cloud", S), 2),
+            full_image("aod_wires", S),
+            full_image("aod_bird", S),
+            full_image("aod_bezel", S),
+            full_image("aod_marks", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("aod_cap", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

@@ -3,7 +3,7 @@ raised burnished seams with a few gold-filled losses, deep crackled glaze under 
 small gold hour marks and slim straight gold hands. A soft glint slides along the seams, twice a minute.
 Ink blue, Celadon or Bone white."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, outline_hand, tinted, shadow_part
+from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, night_hand, tinted, shadow_part
 
 NAME = "Kintsugi"
 CLOCK = "ANALOG"
@@ -357,17 +357,53 @@ def hand(S, length, w, tail, ring):
     return edge, [seg]
 
 
-def ambient(S, mask, mk):
-    """Always-on: the seams as fine dim outlines of gold, and the marks."""
-    inner = mask.point(lambda v: 255 if v > 120 else 0)
-    core = inner.filter(ImageFilter.MinFilter(3))
-    line = ImageChops.subtract(inner, core)
-    thin = ImageChops.lighter(line, core.point(lambda v: v * 18 // 100))
-    out = Image.new("RGBA", (S, S), (128, 96, 42, 0))
-    out.putalpha(thin.point(lambda v: v * 190 // 255))
-    m = Image.new("RGBA", (S, S), (170, 134, 66, 0))
-    m.putalpha(mk.getchannel("A").point(lambda v: 255 if v > 220 else 0))
-    out.alpha_composite(m)
+# ------------------------------------------------------------------------------------- always-on
+
+def _lamp(S):
+    """Light left on over the middle of the dial: full near the centre, nothing by the rim."""
+    n = 110
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * (1 - 0.82 * smooth(0.28, 1.0, math.hypot((x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1))))
+               for y in range(n) for x in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _dither(m, floor, seed):
+    """Take a small floor off a smooth field and break its steps, so it reaches black with no edge."""
+    rnd = random.Random(seed)
+    m = m.point(lambda v: max(0, v - floor))
+    noise = Image.new("L", m.size)
+    noise.putdata([rnd.randrange(2) for _ in range(m.width * m.height)])
+    return ImageChops.add(m, ImageChops.multiply(noise, m.point(lambda v: 255 if v else 0)))
+
+
+def night_gold(S, gold):
+    """The mend itself: the same burnished seams, brightest toward the middle."""
+    rgb = ImageChops.multiply(gold.convert("RGB"), Image.merge("RGB", [_lamp(S)] * 3))
+    out = rgb.point([round(v * 0.96) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(gold.getchannel("A"))
+    return out
+
+
+def night_glow(S, mask):
+    """A soft warm bloom off the gold."""
+    u = S / 438
+    a = ImageChops.add(mask.filter(ImageFilter.GaussianBlur(3 * u)), mask.filter(ImageFilter.GaussianBlur(9 * u)))
+    a = ImageChops.multiply(a.point(lambda v: v * 92 // 255), _lamp(S))
+    out = Image.new("RGBA", (S, S), (214, 146, 44, 0))
+    out.putalpha(_dither(a, 2, 31))
+    return out
+
+
+def night_glaze(S, plate, mask):
+    """The ceramic, barely there: its crackle shows only where the gold throws light on it."""
+    u = S / 438
+    near = mask.filter(ImageFilter.GaussianBlur(17 * u)).point(lambda v: min(255, v * 5))
+    near = ImageChops.multiply(near, _lamp(S))
+    cut = plate.convert("L").filter(ImageFilter.UnsharpMask(radius=2, percent=220, threshold=0))
+    g = ImageChops.multiply(cut, near).point(lambda v: v * 52 // 255)
+    out = Image.merge("RGB", [_dither(g, 3, 32)] * 3).convert("RGBA")
+    out.putalpha(plate.getchannel("A"))
     return out
 
 
@@ -377,14 +413,20 @@ def build(S):
     mask = big.resize((S, S), Image.LANCZOS)
     gold = gold_layer(S, big)
     imgs = {"glaze": glaze(S, mask), "bed": seam_bed(S, mask), "gold": gold, "gloss": gloss(S), "marks": marks(S)}
-    imgs["hour"], hs = hand(S, S * 0.262, S * 0.036, S * 0.052, 10.5 * u)
-    imgs["minute"], ms = hand(S, S * 0.415, S * 0.026, S * 0.070, None)
+    imgs["hour"], _ = hand(S, S * 0.262, S * 0.036, S * 0.052, 10.5 * u)
+    imgs["minute"], _ = hand(S, S * 0.415, S * 0.026, S * 0.070, None)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0 * u, 165)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.6 * u, 145)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(196, 164, 96), w=1.5)
-    imgs["minute_aod"] = outline_hand(S, ms, col=(196, 164, 96), w=1.3)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=108, hi=232, halo=235)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=108, hi=232, halo=235)
     imgs["cap"] = metal_cap(S, S * 0.022, [(0, "#8a5f18"), (0.5, "#e6bc5e"), (1, "#fff6d4")], rim="#2a1a04")
-    imgs["aod"] = ambient(S, mask, imgs["marks"])
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=80, hi=215, halo=0)
+    imgs["glaze_aod"] = night_glaze(S, imgs["glaze"], mask)
+    imgs["glow_aod"] = night_glow(S, mask)
+    imgs["gold_aod"] = night_gold(S, gold)
+    mk = imgs["marks"].convert("RGB").point([round(v * 0.72) for v in range(256)] * 3).convert("RGBA")
+    mk.putalpha(imgs["marks"].getchannel("A"))
+    imgs["marks_aod"] = mk
 
     shine = []
     for i, (tile, x, y, peak, half, amp) in enumerate(glints(S, gold.getchannel("A"))):
@@ -411,7 +453,14 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("glaze_aod", S), 0),
+            full_image("glow_aod", S),
+            full_image("gold_aod", S),
+            full_image("marks_aod", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     from mock_face import render

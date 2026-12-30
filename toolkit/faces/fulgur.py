@@ -6,7 +6,10 @@ channels, as left in acrylic blocks) burns white-violet across it.
 Live: faceted dark-rhodium sword hands with lume and their own shadows, a gliding white-gold
 seconds hand, the battery ring, and every 12 seconds a brief double flicker of light through the
 discharge. Themes: indigo/violet, black opal/teal, burgundy/rose, ink blue/ice."""
+import re
+
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Fulgur"
 CLOCK = "ANALOG"
@@ -206,13 +209,13 @@ def _lit_mask(S, segs):
     m = _L(S)
     d = ImageDraw.Draw(m)
     for p, q, w in sorted(segs, key=lambda s: s[2]):
-        W = max(2, round(w * K))
+        W = max(3, round(max(w, 0.95 * u) * K))         # no hairlines: they shimmer on the wrist
         a = int(92 + 163 * max(0.0, min(1.0, (w / u - 0.55) / 0.95)))
         d.line([p[0] * K, p[1] * K, q[0] * K, q[1] * K], fill=a, width=W)
         if W > 3:
             for x, y in (p, q):
                 d.ellipse([x * K - W / 2, y * K - W / 2, x * K + W / 2, y * K + W / 2], fill=a)
-    return ImageChops.multiply(m, _calm(S))
+    return ImageChops.multiply(m, _calm(S)).filter(ImageFilter.GaussianBlur(0.3 * u * K))
 
 
 def _wire(S, segs):
@@ -543,31 +546,66 @@ def _battery(S):
 
 # ------------------------------------------------------------------ always-on
 
-def _ambient_bg(S, segs):
+def _night_bolt(S, segs):
+    """The discharge for always-on: the same channels, thick at the root and tapering, with a wide soft halo,
+    dying away to black towards the tips. Returns (channel glow and enamel-coloured halo, both tinted by the
+    theme; white-hot core)."""
+    u, c, N = _u(S), S / 2, S * K
+    root = segs[0][0]
+    body, hot = _L(S), _L(S)
+    bd, hd = ImageDraw.Draw(body), ImageDraw.Draw(hot)
+    for p, q, w in sorted(segs, key=lambda g: g[2]):
+        if w < 0.72 * u:
+            continue
+        far = math.dist(root, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)) / (300 * u)
+        f = max(0.0, 1.0 - 0.60 * far ** 2.0)
+        for d, wide, v in ((bd, w * (0.55 + 0.55 * f), 255 * f ** 0.8 * min(1.0, 0.25 + w / (1.7 * u))),
+                           (hd, w * 0.55, 255 * f ** 2 * max(0.0, min(1.0, (w / u - 1.0) / 1.2)))):
+            W = max(2, round(wide * K))
+            d.line([p[0] * K, p[1] * K, q[0] * K, q[1] * K], fill=int(v), width=W)
+            if W > 3:
+                for x, y in (p, q):
+                    d.ellipse([x * K - W / 2, y * K - W / 2, x * K + W / 2, y * K + W / 2], fill=int(v))
+    def finish(m):
+        return _solid(S, (255, 255, 255), ImageChops.multiply(m, _calm(S)).resize((S, S), Image.LANCZOS)
+                      .point(lambda v: v if v >= 12 else 0))
+    glow = finish(ImageChops.lighter(_scale(body, 0.95), _scale(body.filter(ImageFilter.GaussianBlur(2.6 * u * K)), 1.0)))
+    halo = finish(ImageChops.add(_scale(body.filter(ImageFilter.GaussianBlur(9.0 * u * K)), 1.85),
+                                 _scale(body.filter(ImageFilter.GaussianBlur(3.5 * u * K)), 0.62)))
+    core = ImageChops.multiply(hot, _calm(S)).resize((S, S), Image.LANCZOS).point(lambda v: v * 190 // 255 if v >= 16 else 0)
+    return glow, halo, _solid(S, (246, 240, 255), core)
+
+
+def _night_marks(S, metal):
+    """The twelve faceted platinum markers, solid and dimmed, and a glint of the rim where the light strikes."""
     u, c = _u(S), S / 2
-    out, d = canvas(S, K)
+    mk, md = canvas(S, K)
     for h in range(12):
-        offs = (-4.5, 4.5) if h == 0 else (0,)
-        a = math.radians(h * 30)
-        for off in offs:
-            pts = []
-            for r in (182, 202):
-                pts.append(((c + r * u * math.sin(a) + off * u * math.cos(a)) * K, (c - r * u * math.cos(a) + off * u * math.sin(a)) * K))
-            d.line(pts, fill=(150, 152, 168, 255), width=round(3.0 * u * K))
-    # only the limbs of the figure, very dim
-    for p, q, w in segs:
-        if w > 1.15 * u:
-            d.line([p[0] * K, p[1] * K, q[0] * K, q[1] * K], fill=(92, 80, 138, 255), width=round(1.1 * u * K))
-    return down(out, S)
+        ro, ri = (R_CH1 - 1.5) * u, (R_CH0 - 1.5) * u
+        if h == 0:
+            for off in (-6.4 * u, 6.4 * u):
+                _marker(S, md, 0, off, ro, ri, 5.6 * u, 4.2 * u)
+        else:
+            wide = 1.12 if h % 3 == 0 else 1.0
+            _marker(S, md, h * 30, 0, ro, ri, 7.4 * u * wide, 4.8 * u * wide)
+    out = night_hand(down(mk, S), lo=34, hi=150, halo=0)
+    g = _L(S)
+    d = ImageDraw.Draw(g)
+    for i in range(48):                                  # fades out at both ends
+        a0 = 318 - 90 - 36 + 72 * i / 48
+        d.arc(_E(c, R_OUT * u), a0, a0 + 2.2, fill=int(255 * math.sin(math.pi * (i + 0.5) / 48) ** 1.4),
+              width=round(11 * u * K))
+    rim = lights_down(metal, level=0.62, black=0.22)
+    rim.putalpha(ImageChops.multiply(metal.getchannel("A"), down(g, S)).point(lambda v: v if v >= 12 else 0))
+    out.alpha_composite(rim)
+    return out
 
 
-def _ambient_hand(S, length, half, expr):
-    u, c = _u(S), round(S / 2)
-    pts = [(c, c - 12 * u), (c - half * u, c - (length - 14) * u), (c, c - length * u), (c + half * u, c - (length - 14) * u), (c, c - 12 * u)]
-    lines = "".join(f'<Line startX="{round(a[0])}" startY="{round(a[1])}" endX="{round(b[0])}" endY="{round(b[1])}">'
-                    f'<Stroke color="#ffb4b6c4" thickness="{1.4 * u:.1f}" cap="ROUND"/></Line>' for a, b in zip(pts, pts[1:]))
-    return (f'<PartDraw x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">'
-            f'<Transform target="angle" value="{expr}"/>{lines}</PartDraw>')
+def _night_hub(S):
+    """The stepped centre boss with its colours dimmed."""
+    def dim(m):
+        return '"#' + m[1] + "".join(f"{int(m[2][i:i + 2], 16) * 7 // 10:02x}" for i in (0, 2, 4)) + '"'
+    return re.sub(r'"#([0-9a-f]{2})([0-9a-f]{6})"', dim, _hub(S))
 
 
 # ------------------------------------------------------------------ assembly
@@ -602,7 +640,9 @@ def build(S):
     hour, hsh = _sword(S, 108 * u, 24 * u, 11.0 * u, 5.4 * u, 34 * u, 91 * u)
     minute, msh = _sword(S, 160 * u, 27 * u, 8.8 * u, 4.6 * u, 40 * u, 147 * u)
     images = {"enamel": enamel, "satin": satin, "metal": metal, "wire": wire, "flash": flash, "spark": spark,
-              "hour": hour, "minute": minute, "hour_sh": hsh, "minute_sh": msh, "amb": _ambient_bg(S, segs)}
+              "hour": hour, "minute": minute, "hour_sh": hsh, "minute_sh": msh, "amb": _night_marks(S, metal),
+              "hour_aod": night_hand(hour, lo=58, hi=222, halo=210), "minute_aod": night_hand(minute, lo=58, hi=222, halo=210)}
+    images["bolt_glow"], images["bolt_halo"], images["bolt_core"] = _night_bolt(S, segs)
 
     def turn(res, expr, dx=0, dy=0):
         return part_image(res, round(dx * u), round(dy * u), S, S, inner=f'<Transform target="angle" value="{expr}"/>')
@@ -627,11 +667,13 @@ def build(S):
         _hub(S),
     ]
     ambient = [
+        tinted("bolt_halo", 0),
+        tinted("bolt_glow", 2, 235),
+        full_image("bolt_core", S),
         full_image("amb", S),
-        _ambient_hand(S, 108, 6, HOUR_A),
-        _ambient_hand(S, 160, 5, MIN_A),
-        f'<PartDraw x="0" y="0" width="{S}" height="{S}"><Ellipse x="{round(S / 2 - 6 * u)}" y="{round(S / 2 - 6 * u)}" '
-        f'width="{round(12 * u)}" height="{round(12 * u)}"><Stroke color="#ff8c8ea0" thickness="{1.4 * u:.1f}"/></Ellipse></PartDraw>',
+        turn("hour_aod", HOUR_A),
+        turn("minute_aod", MIN_A),
+        _night_hub(S),
     ]
     scene = group("active", S, active, "active") + "\n    " + group("ambient", S, ambient, "ambient")
     configs, strings = _configs()

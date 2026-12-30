@@ -13,6 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Sentinel Chrono"
 CLOCK = "ANALOG"
@@ -168,11 +169,8 @@ def _hand_sprite(S, name, shadow=(1.4, 3.0, 2.2, 150)):
     sh.paste((0, 0, 0, al), (int(round(dx * k)), int(round(dy * k))), small.getchannel("A"))
     sh = sh.filter(ImageFilter.GaussianBlur(blur * k))
     sh.alpha_composite(small)
-    m = small.getchannel("A").point(lambda v: 255 if v > 110 else 0)
-    edge = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(3)))
-    ao = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ao.paste((150, 158, 154), (0, 0), edge)
-    return sh, ao
+    # ambient: the same hand, solid, in its own steel and lume, dimmed
+    return sh, night_hand(small, lo=88, hi=215, halo=150)
 
 
 def _to_screen(S, im):
@@ -212,7 +210,7 @@ def _polar_patch(rgb, wedges, rmin=36, rmax=70):
 
 
 def hub_images(S):
-    """Boss rings (drawn under the seconds hand) and cap (over it), from the design. Returns (rings, cap, ring_aod)."""
+    """Boss rings (drawn under the seconds hand) and cap (over it), from the design. Returns (rings, cap, hub_aod)."""
     px, py = PIV
     rgb = _polar_patch(_design(), ((ANG["second"], 19), (ANG["second"] + 180, 30)))
     out = []
@@ -229,13 +227,9 @@ def hub_images(S):
         sh = sh.filter(ImageFilter.GaussianBlur(2.0 * k))
         sh.alpha_composite(small)
         out.append(sh)
-    s = S / 1786
-    K = 8
-    c = S / 2
-    ao = Image.new("RGBA", (S * K, S * K), (0, 0, 0, 0))
-    R_ = 63 * s
-    ImageDraw.Draw(ao).ellipse([(c - R_) * K, (c - R_) * K, (c + R_) * K, (c + R_) * K], outline=(150, 158, 154, 255), width=int(1.0 * K))
-    ao = ao.convert("RGBa").resize((S, S), Image.LANCZOS).convert("RGBA")
+    hub = out[0].copy()
+    hub.alpha_composite(out[1])
+    ao = hub.point([round(v * 0.72) for v in range(256)] * 3 + list(range(256)))
     return out[0], out[1], ao
 
 
@@ -469,6 +463,49 @@ def value_labels(S):
     return [lab("batt", "%s%%", ["[BATTERY_PERCENT]"]), heart, lab("steps", "%s", ["[STEP_COUNT]"])]
 
 
+# ---------------------------------------------------------------- always-on
+
+def night_art(S, base):
+    """The same weathered case with its lights low: soft light from the upper left on the steel and brass,
+    the green lume wedges as hour markers, the three sub-dials as faint recesses with no readings."""
+    base = base.convert("RGB")
+    low = lights_down(base, level=0.55, black=0.37).convert("RGB")
+    c = S / 2
+    weight = Image.new("L", (S, S), 0)
+    px = weight.load()
+    for y in range(S):
+        for x in range(S):
+            dx, dy = (x + 0.5 - c) / c, (y + 0.5 - c) / c
+            r = math.hypot(dx, dy)
+            if r > 1:
+                continue
+            light = max(0.0, -(dx + dy) / (1.414 * max(r, 1e-6)))     # 1 towards the upper left
+            px[x, y] = round(255 * (0.18 + 0.82 * light ** 1.5 if r > 0.83 else 0.36))
+    weight = weight.filter(ImageFilter.GaussianBlur(2))
+    out = ImageChops.multiply(low, Image.merge("RGB", [weight] * 3))
+    # the lume wedges at the hours
+    r_, g_, _ = base.split()
+    green = ImageChops.multiply(ImageChops.subtract(g_, r_).point(lambda v: 255 if v > 60 else 0),
+                                g_.point(lambda v: 255 if v > 150 else 0)).filter(ImageFilter.GaussianBlur(0.6))
+    out = ImageChops.lighter(out, ImageChops.multiply(base.point([round(v * 0.52) for v in range(256)] * 3),
+                                                      Image.merge("RGB", [green] * 3)))
+    # sub-dials: the steel ring of each recess, lit on its upper left
+    rings = Image.new("L", (S, S), 0)
+    px = rings.load()
+    rr = SUB_R * kk(S)
+    for sx, sy in SUBS.values():
+        cx, cy = pt(S, sx, sy)
+        for y in range(int(cy - rr - 16), int(cy + rr + 17)):
+            for x in range(int(cx - rr - 16), int(cx + rr + 17)):
+                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+                if rr - 1 <= d <= rr + 13:
+                    light = max(0.0, -((x - cx) + (y - cy)) / (1.414 * d))
+                    px[x, y] = round(255 * (0.20 + 0.48 * light))
+    out = ImageChops.lighter(out, ImageChops.multiply(base, Image.merge("RGB", [rings.filter(ImageFilter.GaussianBlur(0.8))] * 3)))
+    keep = out.convert("L").point(lambda v: 0 if v < 8 else 255)
+    return Image.composite(out, Image.new("RGB", (S, S)), keep).convert("RGBA")
+
+
 # ---------------------------------------------------------------- assembly
 
 def _rot(im, ang, S):
@@ -488,7 +525,6 @@ def _preview(S, imgs, hh=10, mm=8, ss=32):
 
 
 def build(S):
-    c = S / 2
     imgs = {"base": clean_base(S)}
     imgs["hour"], imgs["hour_aod"] = _hand_sprite(S, "hour")
     imgs["minute"], imgs["minute_aod"] = _hand_sprite(S, "minute")
@@ -497,19 +533,7 @@ def build(S):
     imgs["tracks"] = tracks(S)
     imgs["icons"] = _icons(S)
 
-    # ambient: hairline bezel ring, twelve ticks, sub-dial rings and outlined hands
-    am, ad = canvas(S)
-    for r_ in (S * 0.4985, S * 0.395):
-        ad.ellipse([(c - r_) * SS, (c - r_) * SS, (c + r_) * SS, (c + r_) * SS], outline=(78, 86, 82, 255), width=int(1.1 * SS))
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.40, h * 30)
-        x1, y1 = polar(c, c, S * 0.44, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(110, 150, 126, 255), width=int((2.4 if h % 3 == 0 else 1.5) * SS))
-    for key, (x, y) in SUBS.items():
-        cx, cy = pt(S, x, y)
-        rs = SUB_R * kk(S)
-        ad.ellipse([(cx - rs) * SS, (cy - rs) * SS, (cx + rs) * SS, (cy + rs) * SS], outline=(64, 72, 68, 255), width=int(1.0 * SS))
-    imgs["aod"] = down(am, S)
+    imgs["aod"] = night_art(S, imgs["base"])
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"

@@ -2,7 +2,7 @@
 a padded centre patch, rows of slanted contrast stitching, numerals pressed into the hide, domed
 brass rivets for the other hours, a brass-framed date and brass hands inlaid with leather."""
 from faces.lib import *
-from faces.guilloche import silhouette_shadow, metal_cap, tinted, shadow_part, shadow_second
+from faces.guilloche import silhouette_shadow, metal_cap, tinted, shadow_part, shadow_second, night_hand
 
 NAME = "Saddle"
 CLOCK = "ANALOG"
@@ -330,14 +330,6 @@ def hand(S, key):
     return body.resize((S, S), Image.LANCZOS), inlay.resize((S, S), Image.LANCZOS)
 
 
-def hand_outline(S, key):
-    im, d = _new(S)
-    pts = [(x * K, y * K) for x, y in _profile(S, HANDS[key][0])]
-    d.polygon(pts, fill=(0, 0, 0, 255))
-    d.line(pts + pts[:1], fill=(208, 172, 100, 255), width=round(1.4 * K), joint="curve")
-    return im.resize((S, S), Image.LANCZOS)
-
-
 def needle(S, col, eye_col):
     """Seconds: a saddler's needle, its eye at the tail."""
     c = round(S / 2)
@@ -352,23 +344,88 @@ def needle(S, col, eye_col):
 
 # ------------------------------------------------------------------------------------ ambient
 
-def ambient(S, nm):
+def _night_fields(S):
+    """(lamp, rim) light maps for always-on: a small pool of light on the middle of the hide, and the
+    weight the stitches get round the circle (full at the upper left, gone at the lower right)."""
     c = S / 2
-    edge = ImageChops.subtract(nm, nm.filter(ImageFilter.MinFilter(2 * round(1.2 * K) + 1)))
-    out = Image.new("RGBA", nm.size, (206, 176, 112, 0))
-    out.putalpha(edge)
-    d = ImageDraw.Draw(out)
-    for h in (1, 2, 4, 5, 7, 8, 10, 11):
-        x, y = polar(c, c, S * 0.356, h * 30)
-        d.ellipse(_E(x, y, 3.0), fill=(150, 122, 70, 255))
-    for i in range(64):
-        step = 360 / 64
-        a = polar(c, c, S * 0.428 - 1.7, i * step + step * 0.2)
-        b = polar(c, c, S * 0.428 + 1.7, i * step + step * 0.66)
-        d.line([a[0] * K, a[1] * K, b[0] * K, b[1] * K], fill=(112, 92, 60, 255), width=round(1.4 * K))
-    x, y = date_centre(S)
-    d.rounded_rectangle([(x - 25) * K, (y - 21) * K, (x + 25) * K, (y + 21) * K], radius=9 * K, outline=(130, 106, 62, 255), width=round(1.3 * K))
-    return out.resize((S, S), Image.LANCZOS)
+    n = 219
+    z = S / n
+    lamp, rim = [], []
+    for y in range(n):
+        for x in range(n):
+            dx, dy = (x + 0.5) * z - c, (y + 0.5) * z - c
+            r = math.hypot(dx, dy)
+            q = math.hypot(dx + S * 0.035, dy + S * 0.045) / (S * 0.272)
+            lamp.append(int(255 * max(0.0, 1 - q * q) ** 1.15))
+            w = max(0.0, min(1.0, 0.5 + 0.5 * ((-dx - dy) / (max(r, 1) * 1.4142))))
+            rim.append(int(255 * (0.04 + 0.96 * w ** 2.2)))
+
+    def up(v):
+        m = Image.new("L", (n, n))
+        m.putdata(v)
+        return m.resize((S, S), Image.BICUBIC)
+    return up(lamp), up(rim)
+
+
+def night_leather(S, leather):
+    """The hide by night (greyscale, tinted with the leather): grain and the padded patch in a soft
+    pool of light that reaches true black well inside the rim."""
+    c = S / 2
+    lamp, _ = _night_fields(S)
+    g = leather.convert("L").point([max(0, min(255, round(42 + (v - 190) * 1.4))) for v in range(256)])
+    disc, d = _new(S, "L")
+    d.ellipse(_E(c, c, S * PATCH_R), fill=255)
+    cast = ImageChops.subtract(ImageChops.offset(disc, 5 * K, 7 * K).filter(ImageFilter.GaussianBlur(5 * K)), disc)
+    g = ImageChops.multiply(g, cast.resize((S, S), Image.LANCZOS).point(lambda v: 255 - v * 200 // 255))
+    lip = ImageChops.multiply(ImageChops.subtract(disc, ImageChops.offset(disc, 4 * K, 4 * K)).filter(ImageFilter.GaussianBlur(2 * K)), disc)
+    g = ImageChops.add(g, lip.resize((S, S), Image.LANCZOS).point(lambda v: v * 75 // 255))
+    g = ImageChops.multiply(g, lamp)
+    # a small floor taken off the smooth result, and a light dither, so it dies away without an edge
+    rnd = random.Random(8)
+    nz = Image.new("L", (S, S))
+    nz.putdata([rnd.randrange(0, 3) for _ in range(S * S)])
+    g = ImageChops.subtract(ImageChops.add(g, nz), Image.new("L", (S, S), 4))
+    return circle_clip(Image.merge("RGB", (g, g, g)).convert("RGBA"))
+
+
+def night_lip(S):
+    """A warm glint on the upper-left edge of the padded patch, so black hide keeps its shape too."""
+    c = S / 2
+    disc, d = _new(S, "L")
+    d.ellipse(_E(c, c, S * PATCH_R), fill=255)
+    lip = ImageChops.multiply(ImageChops.subtract(disc, ImageChops.offset(disc, 3 * K, 4 * K)).filter(ImageFilter.GaussianBlur(1.6 * K)), disc)
+    out = Image.new("RGBA", (S, S), (255, 222, 180, 0))
+    out.putalpha(lip.resize((S, S), Image.LANCZOS).point(lambda v: v * 46 // 255))
+    return out
+
+
+def night_thread(S, thread, peak=0.62):
+    """The same stitches, catching the light along the upper left and fading away round the rim."""
+    _, rim = _night_fields(S)
+    out = thread.copy()
+    out.putalpha(ImageChops.multiply(thread.getchannel("A"), rim.point(lambda v: round(v * peak))))
+    return out
+
+
+def night_numerals(S, mask, bevel):
+    """The stamped figures, solid, with a warm light falling across each from the upper left."""
+    m = mask.resize((S, S), Image.LANCZOS)
+    g = Image.new("RGB", (64, 64))
+    g.putdata([tuple(int(a + (b - a) * min(1, (x + y) / 110)) for a, b in zip((182, 154, 108), (116, 92, 58)))
+               for y in range(64) for x in range(64)])
+    out = g.resize((S, S), Image.BICUBIC).convert("RGBA")
+    out.putalpha(m)
+    shade = bevel.copy()
+    shade.putalpha(ImageChops.multiply(shade.getchannel("A"), m).point(lambda v: v * 6 // 10))
+    out.alpha_composite(shade)
+    return out
+
+
+def dimmed(im, k):
+    """A small solid part turned down as a whole: every pixel by the same factor, alpha kept."""
+    out = im.convert("RGB").point([round(v * k) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
 
 
 def build(S):
@@ -379,10 +436,19 @@ def build(S):
     imgs = {"hide": circle_clip(hide(S)), "relief": relief(S), "holes": low, "thread": thread, "numfloor": floor,
             "numbevel": bevel, "rivets": rivets(S), "bezel": bezel(S), "dframe": date_frame(S),
             "cap": metal_cap(S, S * 0.025, [(0, "#765618"), (0.5, "#dcb766"), (1, "#fff3cc")], rim="#2a1903"),
-            "aod": ambient(S, nm), "hour_aod": hand_outline(S, "hour"), "minute_aod": hand_outline(S, "minute")}
+            "aod_numerals": night_numerals(S, nm, bevel)}
     for key in ("hour", "minute"):
         imgs[key], imgs[key + "_in"] = hand(S, key)
         imgs[key + "_sh"] = silhouette_shadow(imgs[key], 2.8, 165 if key == "hour" else 145)
+        imgs[key + "_aod"] = night_hand(imgs[key], lo=70, hi=228, halo=200)
+        imgs[key + "_in_aod"] = dimmed(imgs[key + "_in"], 0.5)
+    imgs["aod_hide"] = night_leather(S, imgs["hide"])
+    imgs["aod_lip"] = night_lip(S)
+    imgs["aod_thread"] = night_thread(S, thread)
+    imgs["aod_holes"] = night_thread(S, low, 1.0)
+    imgs["aod_rivets"] = dimmed(imgs["rivets"], 0.55)
+    imgs["aod_dframe"] = dimmed(imgs["dframe"], 0.42)
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -410,9 +476,21 @@ def build(S):
             needle(S, "#fff0d8a0", cfg(1)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S),
-                             text(dx_ - 21, dy_ - 17, 42, 34, "%s", ["[DAY]"], size=22, color="#b59a62"),
-                             hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_hide", S), 0),
+            full_image("aod_lip", S),
+            full_image("aod_holes", S),
+            tinted(full_image("aod_thread", S), 1),
+            full_image("aod_numerals", S),
+            full_image("aod_rivets", S),
+            full_image("aod_dframe", S),
+            text(dx_ - 21, dy_ - 17, 42, 34, "%s", ["[DAY]"], size=22, color="#160c03", weight="BOLD"),
+            rotating("hour_aod", S, hour_expr),
+            tinted(rotating("hour_in_aod", S, hour_expr), 3),
+            rotating("minute_aod", S, min_expr),
+            tinted(rotating("minute_in_aod", S, min_expr), 3),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

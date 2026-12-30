@@ -2,7 +2,7 @@
 true logarithmic spiral, its eye on the centre of the dial, seen through a round gold-lipped recess; curved septa divide it into chambers filled with crystal, and flecks of colour
 play across them as the wrist turns. Slim gold hands and applied markers. Amber, Opal or Slate."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, tinted, shadow_part, shadow_second, second_hand
+from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, tinted, shadow_part, shadow_second, second_hand, night_hand
 
 NAME = "Ammonite"
 CLOCK = "ANALOG"
@@ -21,7 +21,6 @@ STEP = 2 * math.pi / 15  # one chamber
 TURN = math.radians(48)  # where that happens (lower right)
 CLIP = 0.388  # radius of the recess / S
 RING = 0.400  # outer edge of its gold lip
-MARK = (141, 118, 82)
 
 
 def E(cx, cy, r, k=4):
@@ -71,7 +70,7 @@ def shell(S):
     cloud = noise(N, N * 0.028, 42).tobytes()
     fine = noise(N, 2.2 * k, 43).tobytes()
     band = noise(N, 9 * k, 44).tobytes()
-    base, deep, fire1, fire2, lines, dark, gloss, inside = (bytearray(N * N) for _ in range(8))
+    base, deep, fire1, fire2, lines, dark, gloss, inside, relief = (bytearray(N * N) for _ in range(9))
     lx, ly = -0.64, -0.77
     two = 2 * math.pi
     lg = math.log
@@ -157,6 +156,13 @@ def shell(S):
                 v = max(v, 0.72 + 0.2 * face)
             elif d_wall < wall + 4.0 * k:
                 dark[i] = max(dark[i], int(140 * (1 - (d_wall - wall) / (4.0 * k))))
+            # always-on relief in raking light: every chamber rises out of shadow to its next septum,
+            # and the coiled wall stands proud as a rounded ridge
+            rise = smooth(0.30, 1.0, fr) ** 1.5 * dome * (0.82 + 0.28 * h)
+            if d_wall < 2.2 * wall:
+                ridge = (1 - d_wall / (2.2 * wall)) * (0.66 + 0.22 * face)
+                rise = max(rise, ridge)
+            relief[i] = int(255 * max(0.0, min(1.0, rise)))
             # keep the middle of the dial quiet under the hands
             calm = math.exp(-(((x - c) ** 2 + (y - c) ** 2) / (N * 0.12) ** 2))
             v *= 1 - 0.40 * calm
@@ -187,6 +193,7 @@ def shell(S):
     top.alpha_composite(white(img(gloss), (255, 252, 244)))
     top.putalpha(ImageChops.multiply(top.getchannel("A"), hole))
     out["polish"] = top
+    out["relief"] = ImageChops.multiply(img(relief), hole)
     return out
 
 
@@ -319,48 +326,54 @@ def hand(S, L, w, tail):
     edge = white(down(img.getchannel("A").filter(ImageFilter.MaxFilter(13)), S), (24, 12, 4))
     body = down(img, S)
     edge.alpha_composite(body)
-    return edge, seg
+    return edge, body
 
 
-def outline(S, seg, col=(206, 174, 108)):
-    c = S / 2
-    im, d = canvas(S)
-    pts = [(c - hw, c - r) for r, hw in seg] + [(c + hw, c - r) for r, hw in reversed(seg)]
-    d.polygon([(x * SS, y * SS) for x, y in pts], fill=(0, 0, 0, 255))
-    d.line([(x * SS, y * SS) for x, y in pts + pts[:1]], fill=col + (255,), width=round(1.5 * SS), joint="curve")
-    return down(im, S)
+# ------------------------------------------------------------------------------------ always-on
+
+def field(S, fn, n=110):
+    """A smooth brightness field: fn(x, y) in 438 px units, 0-1."""
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * max(0.0, min(1.0, fn((i + 0.5) / n * 438, (j + 0.5) / n * 438)))) for j in range(n) for i in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
 
 
-def ambient(S):
-    """Always-on: the recess, the spiral wall, the outer septa and the hour markers as fine lines."""
-    c = S / 2
-    a = scale(S)
-    R = S * CLIP
-    im, d = canvas(S)
+def dithered(v, floor=5):
+    """Break up banding, then take a small floor off so that every fade reaches true black without an edge."""
+    rnd = random.Random(5)
+    noise_ = Image.frombytes("L", v.size, bytes(rnd.choice((0, 1, 1, 2)) for _ in range(v.width * v.height)))
+    return ImageChops.subtract(ImageChops.add(v, noise_, 1.0, -1), Image.new("L", v.size, floor))
 
-    def P(r, t):
-        return ((c + r * math.cos(t + TURN)) * SS, (c + r * math.sin(t + TURN)) * SS)
-    d.ellipse([(c - R) * SS, (c - R) * SS, (c + R) * SS, (c + R) * SS], outline=MARK + (255,), width=round(1.1 * SS))
-    d.line([P(a * math.exp(B * t), t) for t in (TREF - 3.4 * math.pi + i * 0.05 for i in range(int(3.4 * math.pi / 0.05) + 1))],
-           fill=MARK + (255,), width=round(1.1 * SS), joint="curve")
-    n = int(TREF / STEP)
-    for i in range(n - 14, n + 17):
-        pts = []
-        for j in range(21):
-            u = 0.05 + 0.90 * j / 20
-            t = i * STEP + septum(u)
-            ro = a * math.exp(B * t)
-            r = ro / GROWTH + (ro - ro / GROWTH) * u
-            if r < R - 2:
-                pts.append(P(r, t))
-        if len(pts) > 1:
-            d.line(pts, fill=(72, 60, 42, 255), width=round(1.0 * SS), joint="curve")
-    for h in range(12):
-        for off in ((-3.5, 3.5) if h == 0 else (0,)):
-            x0, y0 = polar(c + off, c, S * 0.428, h * 30)
-            x1, y1 = polar(c + off, c, S * 0.464, h * 30)
-            d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(190, 160, 100, 255), width=round(2.0 * SS))
-    return down(im, S)
+
+def dimmed(im, level):
+    """A whole metal part with the lights down: same pixels, its own colours, no shadow."""
+    im = im.convert("RGBA")
+    out = im.convert("RGB").point([round(v * level) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A").point(lambda v: 0 if v < 40 else v))
+    return out
+
+
+def night(S, shell_layers):
+    """The shell lit from the upper left: each chamber rises from shadow to a lit lip, the far side of
+    the fossil sinks into black, and a little of the crystal fire stays on the lit side."""
+    def lamp(x, y):
+        return 1.0 - smooth(0.0, 1.0, (math.hypot(x - 135, y - 140) - 0) / 215)
+    lamp_ = field(S, lamp)
+    lum = shell_layers.pop("relief")
+    cover = shell_layers["shell"].getchannel("A")
+    body = dithered(ImageChops.multiply(lum.point([round(240 * (v / 255) ** 3.2) for v in range(256)]), lamp_))
+    wire = shell_layers["septa"].getchannel("A")
+    out = {"aod_shell": Image.merge("RGBA", (body, body, body, cover)),
+           "aod_deep": Image.merge("RGBA", (body, body, body, shell_layers["deep"].getchannel("A").point(lambda v: v * 2 // 5)))}
+    out["aod_septa"] = white(dithered(ImageChops.multiply(wire.point(lambda v: v * 150 // 255), lamp_)))
+    for n in (1, 2):
+        fire = shell_layers[f"fire{n}"].getchannel("A")
+        out[f"aod_fire{n}"] = white(ImageChops.multiply(fire.point(lambda v: v * 75 // 255), lamp_))
+    lip = recess(S)
+    alpha = ImageChops.multiply(lip.getchannel("A"), field(S, lambda x, y: lamp(x + 25, y + 25)))
+    out["aod_lip"] = dimmed(lip, 0.55)
+    out["aod_lip"].putalpha(alpha)
+    return out
 
 
 def build(S):
@@ -369,14 +382,16 @@ def build(S):
     imgs["recess"] = recess(S)
     imgs["bezel"] = bezel(S)
     imgs["markers"] = markers(S)
-    imgs["hour"], hs = hand(S, S * 0.265, S * 0.044, S * 0.064)
-    imgs["minute"], ms = hand(S, S * 0.405, S * 0.032, S * 0.082)
+    imgs["hour"], hb = hand(S, S * 0.265, S * 0.044, S * 0.064)
+    imgs["minute"], mb = hand(S, S * 0.405, S * 0.032, S * 0.082)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0, 200)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.4, 185)
-    imgs["hour_aod"] = outline(S, hs)
-    imgs["minute_aod"] = outline(S, ms)
     imgs["cap"] = metal_cap(S, S * 0.0225, GOLD, rim="#241604")
-    imgs["aod"] = ambient(S)
+    imgs.update(night(S, imgs))
+    imgs["aod_marks"] = dimmed(markers(S), 0.70)
+    imgs["aod_cap"] = dimmed(imgs["cap"], 0.80)
+    imgs["hour_aod"] = night_hand(hb, lo=110, hi=212, halo=210)
+    imgs["minute_aod"] = night_hand(mb, lo=110, hi=212, halo=210)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -412,7 +427,17 @@ def build(S):
             second_hand(S, sec_len, sec_tail, "#fff0c4", width=1.5, cw=(S * 0.010, S * 0.076)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_shell", S), 1),
+            tinted(full_image("aod_deep", S), 2),
+            tinted(full_image("aod_fire1", S), 3),
+            tinted(full_image("aod_fire2", S), 4),
+            tinted(full_image("aod_septa", S), 5),
+            full_image("aod_lip", S),
+            full_image("aod_marks", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("aod_cap", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

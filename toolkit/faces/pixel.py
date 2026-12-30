@@ -188,23 +188,79 @@ def big_glyph(ch, cell_w, style):
             elif low:
                 col = (206, 118, 52)
             body.putpixel((x, y), col + (255,))
-    if style == "aod":
-        o = outlined(body)
-        edge = Image.new("L", (w, h), 0)
-        for y in range(h):
-            for x in range(w):
-                if m.getpixel((x, y)) and any(not (0 <= x + i < w and 0 <= y + j < h) or not m.getpixel((x + i, y + j))
-                                             for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                    edge.putpixel((x, y), 255)
-        o = tint(edge, (196, 176, 140))
-        cell.alpha_composite(o, ((cell_w - w) // 2, 1))
-        return cell
     o = outlined(body, diag=True)
-    x0 = (cell_w - o.width) // 2
+    # the leading flag of "1" leaves its ink a pixel right of the other numerals
+    x0 = (cell_w - o.width) // 2 - (ch == "1")
     shadow = tint(o.getchannel("A").point(lambda v: 200 if v else 0), OUT)
     cell.alpha_composite(shadow, (x0 + 1, 2))
     cell.alpha_composite(o, (x0, 0))
     return cell
+
+
+def dim(im, k):
+    """Turn whole art pixels down; the alpha stays, so sprites keep their shape."""
+    im = im.convert("RGBA")
+    out = im.convert("RGB").point([round(v * k) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def night_glyph(ch, cell_w):
+    """The lit numeral with its lights turned down: same pixels, same bands, no outline."""
+    lit = big_glyph(ch, cell_w, "lit")
+    body = Image.new("RGBA", lit.size, (0, 0, 0, 0))
+    px, src = body.load(), lit.load()
+    dark = OUT + (255,)
+    for y in range(lit.height):
+        for x in range(lit.width):
+            c = src[x, y]
+            if c[3] == 255 and c != dark:
+                px[x, y] = c
+    return dim(body, 0.74)
+
+
+def night_scene(g, camp, pos):
+    """The night scene turned down low on black: moon, stars, snow caps, the castle and the camp.
+    Each art pixel is dimmed by a smooth weight, so the scenery reaches black without an edge."""
+    N, oy, dx = g.N, g.oy, g.dx
+    land = land_art(g, "night").load()
+    pal = LAND["night"]
+    im = Image.new("RGBA", (N, N), (0, 0, 0, 255))
+    px = im.load()
+
+    def fall(x, y, cx, cy, rx, ry):
+        u = min(1.0, max(0.0, 1.0 - math.hypot((x - cx) / rx, (y - cy) / ry)))
+        return u * u * (3 - 2 * u)
+
+    keep = {pal[n] for n in ("wall", "wall_sh", "wall_hi", "roof", "roof_hi", "flag", "win", "crag", "crag_hi")}
+    for y in range(N):
+        for x in range(N):
+            a, b = x - dx, y - oy
+            c = land[x, y]
+            if not c[3]:
+                continue
+            col = c[:3]
+            # the far range and hills: a faint sheen that dies away to the sides and below
+            k = 0.3 * min(1.0, 1.7 * fall(a, b, 73, 80, 72, 34))
+            if col == pal["snow"]:
+                k *= 1.3
+            # the castle is one whole object; only the foot of its crag sinks into the dark
+            if col in keep and 80 <= a <= 142 and 50 <= b <= 104:
+                k = max(k, (0.9 if col == pal["win"] else 0.6) * min(1.0, max(0.0, (100 - b) / 14)))
+            px[x, y] = tuple(round(v * k) for v in col) + (255,)
+    # moon and a few stars
+    d = ImageDraw.Draw(im)
+    mx, my = 24 + dx, 62 + oy
+    d.ellipse([mx - 6, my - 6, mx + 6, my + 6], fill=(132, 128, 112, 255))
+    for x, y, w, h in ((-3, -3, 3, 2), (1, 1, 2, 1), (-4, 2, 1, 1)):
+        d.rectangle([mx + x, my + y, mx + x + w - 1, my + y + h - 1], fill=(96, 94, 90, 255))
+    for x, y in ((13, 52), (133, 52), (122, 27), (24, 28), (132, 70), (42, 68), (66, 66)):
+        px[x + dx, y + oy] = (120, 128, 168, 255)
+    # a small floor comes off the whole plate, so the fade ends in true black
+    out = g.up(im).convert("RGB").point([max(0, v - 5) * 255 // 250 for v in range(256)] * 3).convert("RGBA")
+    for key, k in (("hero0", 0.6), ("fire0", 0.8), ("fox0", 0.55)):
+        out.alpha_composite(dim(camp[key], k), pos[key])
+    return out.convert("RGB")
 
 
 def font_xml(name, glyphs):
@@ -730,7 +786,8 @@ def build(S):
         table = {}
         for c in "0123456789:":
             key = f"{name}_{ord(c):x}"
-            imgs[key] = scale(big_glyph(c, 8 if c == ":" else 18, style))
+            cw_ = 8 if c == ":" else 18
+            imgs[key] = scale(big_glyph(c, cw_, "lit") if style == "lit" else night_glyph(c, cw_))
             table[c] = (key, imgs[key])
         big[name] = table
     th = 26 * P
@@ -745,7 +802,7 @@ def build(S):
     coin_cell.alpha_composite(coin, (0, 1))
     si, sx_, stab = small_font("pqs", (255, 246, 222), (46, 22, 30), "0123456789", extra={"$": ("pqs_coin", coin_cell)})
     imgs.update(si)
-    ai, ax_, atab = small_font("pqn", (140, 124, 120), None, chars)
+    ai, ax_, atab = small_font("pqn", (168, 150, 112), (36, 18, 24), chars)
     imgs.update(ai)
 
     imgs["banner"] = scale(plaque(68, 13, (62, 44, 92), (132, 100, 150), (38, 26, 62)))
@@ -756,9 +813,8 @@ def build(S):
     bx = (g.x(g.c - 33), g.x(48 + g.oy), 66 * P, 11 * P)
     stx = (g.x(g.c - 30), g.x(112 + g.oy), 60 * P, 11 * P)
 
-    # always-on: outline numerals, date and a single ember of a campfire
-    ember = sprite(["...r...", "..roy..", ".royyr.", ".oywyo.", "lLoyoLl", "..lLl.."], FIRE_PAL)
-    imgs["ember"] = scale(ember)
+    # always-on: the night scene turned down, the same numerals and date
+    imgs["night"] = night_scene(g, camp, pos)
 
     scene = "\n    ".join([
         group("active", S, [
@@ -771,9 +827,9 @@ def build(S):
             text(*stx, "$%s", ["[STEP_COUNT]"], size=11 * P, family="pqs", bitmap=True),
         ], "active"),
         group("ambient", S, [
+            full_image("night", S),
             time_text("h:mm", tx0, ty, tw, th, "pqa", th),
             text(*bx, *date_t, size=11 * P, family="pqn", bitmap=True),
-            sp("ember", (g.x(g.c - 4), g.x(101 + g.oy))),
         ], "ambient"),
     ])
 

@@ -147,9 +147,15 @@ def body_hand(S, r_orbit, sprite, gap_px, tail_deg, tail_w, tail_col, peak=150):
     return out
 
 
+def dim(im, k):
+    """The same artwork with the lights turned down, as a whole object (alpha untouched)."""
+    r, g, b, a = im.convert("RGBA").split()
+    return Image.merge("RGBA", [v.point(lambda x: int(x * k + 0.5)) for v in (r, g, b)] + [a])
+
+
 def build(S):
     c = S / 2
-    rh, rm, rs = S * 0.30, S * 0.405, S * 0.46
+    rh, rm, rs = S * 0.32, S * 0.414, S * 0.462
     imgs = {}
 
     def space(x, y):
@@ -190,19 +196,28 @@ def build(S):
     moon = orb(rmn, moon_surface, "#ffffff", rim=0.3, amb=0.45, halo=0.35, halo_w=0.35)
     imgs["second"] = body_hand(S, rs, moon, rmn + 2, 26, S * 0.004, "#ffffff", 90)
 
-    ai = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    ad = ImageDraw.Draw(ai)
-    for r in (rh, rm):
-        ad.ellipse([c - r, c - r, c + r, c + r], outline=(55, 60, 80, 255), width=1)
+    # always-on: the sun's glow and a few stars on black, the two planets as real spheres, each on the soft arc it has travelled
+    def night(x, y):
+        dx, dy = (x - c) / S, (y - c) / S
+        d = math.hypot(dx, dy)
+        sun = max(0.0, 1 - d / 0.30) ** 2
+        neb = fbm3(dx * 5 + 3, dy * 5, 0.5, 4, seed=31)
+        n = max(0.0, neb - 0.47) * max(0.0, 1 - ((d - 0.34) / 0.15) ** 2)
+        k = 1 - min(1.0, 9 / max(1e-6, 92 * sun + 40 * n))  # a small floor off the smooth field, so it ends in true black
+        k = max(0.0, k) * 1.12
+        return ((92 * sun + 46 * n) * k, (47 * sun + 14 * n) * k, (17 * sun + 62 * n) * k)
+    ai = field(S, night, dither=0.7).convert("RGBA")
+    st, d = canvas(S)
+    rnd = random.Random(8)
+    for _ in range(26):
+        x, y = polar(c, c, rnd.uniform(S * 0.24, S * 0.47), rnd.uniform(0, 360))
+        r = rnd.choice([0.7, 0.9, 1.1]) * SS
+        d.ellipse([x * SS - r, y * SS - r, x * SS + r, y * SS + r], fill=(205, 215, 255, rnd.randint(70, 150)))
+    ai.alpha_composite(down(st, S))
     imgs["bg_aod"] = ai.convert("RGB")
-
-    def ring_dot(r, rad, col):
-        im, dd = canvas(S)
-        x, y = c, c - r
-        dd.ellipse([(x - rad) * SS, (y - rad) * SS, (x + rad) * SS, (y + rad) * SS], outline=hexrgb(col) + (255,), width=int(1.6 * SS))
-        return down(im, S)
-    imgs["hour_aod"] = ring_dot(rh, S * 0.03, "#c08a6a")
-    imgs["minute_aod"] = ring_dot(rm, S * 0.02, "#7a9ac8")
+    imgs["hour_aod"] = body_hand(S, rh, dim(ringed(rg), 0.78), rg * 2.3, 120, S * 0.012, "#e8955c", 190)
+    imgs["minute_aod"] = body_hand(S, rm, dim(orb(re_, earth_surface, "#8fd2ff", rim=0.75, amb=0.4, halo=0.75, halo_w=0.3), 0.85),
+                                   re_ + 3, 130, S * 0.01, "#5fb4f0", 185)
 
     TF, TW, PAD = "SpaceGrotesk", 400, 5  # a touch of extra tracking via glyph padding
     f = font(TF, S * 0.17, wght=TW)
@@ -210,24 +225,25 @@ def build(S):
     di, dx, h = bitmap_font("ot", "0123456789:", f, hexrgb("#fff3dc"), pad=PAD,
                             fill_fn=lambda w, hh: vgrad(w, hh, t, b, "#fff1d2", "#c9c3ff"))
     di = {k: glow(v, S * 0.008, 0.45) for k, v in di.items()}
-    fa = font(TF, S * 0.17, wght=300)
-    da, dax, _ = bitmap_font("oa", "0123456789:", fa, hexrgb("#8a8070"), pad=PAD)
+    da = {k.replace("ot_", "oa_"): dim(v, 0.9) for k, v in di.items()}  # the same digits, a step down
+    dax = dx.replace('"ot"', '"oa"').replace('"ot_', '"oa_')
     size = sa = h
     imgs.update(di)
     imgs.update(da)
     ty = c - (t + b) / 2
+    date = text(0, ty + b + S * 0.03 - 4, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#e3c79c", letter_spacing=0.16)
     scene = "\n    ".join([
         group("active", S, [
             full_image("bg", S),
-            time_text("h:mm", 0, ty, S, size, "ot", size),
-            text(0, ty + b + S * 0.03 - 4, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#e3c79c", letter_spacing=0.16),
-            text(0, ty + t - S * 0.105 - 3, S, 33, "%s%%", ["[BATTERY_PERCENT]"], size=22, color="#a08a6a"),
             hands(S, "hour", "minute"), full_image("second", S, SECOND_GLIDE),
+            time_text("h:mm", 0, ty, S, size, "ot", size),
+            date,
+            text(0, ty + t - S * 0.105 - 3, S, 33, "%s%%", ["[BATTERY_PERCENT]"], size=22, color="#a08a6a"),
         ], "active"),
         group("ambient", S, [
             full_image("bg_aod", S),
-            time_text("h:mm", 0, ty, S, sa, "oa", sa),
             hands(S, "hour_aod", "minute_aod"),
+            time_text("h:mm", 0, ty, S, sa, "oa", sa), date,
         ], "ambient"),
     ])
     prev = imgs["bg"].convert("RGBA")

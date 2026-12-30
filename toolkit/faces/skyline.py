@@ -415,6 +415,103 @@ def ferry(L):
     return out
 
 
+# ------------------------------------------------------------------ always-on
+def turned(im, k):
+    """The same artwork with its lights turned down; the shape (alpha) is untouched."""
+    out = im.convert("RGB").point([round(v * k) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def sky_glow(S, s):
+    """The city's light on the night sky: strongest behind and between the towers, easing to nothing
+    towards the rim, up into the sky and down to the quay."""
+    def ease(u):
+        u = min(1.0, max(0.0, u))
+        return u * u * (3 - 2 * u)
+    across = [ease((222 - abs((x + 0.5) / s - 219)) / 124) for x in range(S)]
+    m = Image.new("L", (S, S), 0)
+    px = m.load()
+    for y in range(S):
+        Y = (y + 0.5) / s
+        up = ease((Y - 56) / 130) if Y < 186 else ease((318 - Y) / 126)
+        for x in range(S):
+            px[x, y] = round(255 * up * across[x])
+    return Image.merge("RGB", [m.point([round(v / 255 * c) for v in range(256)]) for c in (90, 134, 236)])
+
+
+def night_city(L):
+    """The same city after midnight: dark buildings against the sky glow and a few warm windows."""
+    S, s = L.S, L.s
+    t = TIMES["night"]
+    im = sky_glow(S, s).convert("RGBA")
+    for seed, specs, colour, strength in ((2, FAR, (13, 19, 40), 120), (9, NEAR, (7, 10, 23), 165)):
+        rank = city(L, seed, specs, colour, "#ffc478", strength, 0.035)
+        # the rank thins into the dark towards the rim and its foot
+        side = Image.new("L", (S, 1))
+        for x in range(S):
+            side.putpixel((x, 0), round(255 * min(1.0, max(0.0, (min(x, S - 1 - x) - 6) / (80 * s)))))
+        rank.putalpha(ImageChops.multiply(rank.getchannel("A"), side.resize((S, S))))
+        im.alpha_composite(rank)
+    # the two towers: the sunlit left return, dim glass, a handful of offices still at work
+    fade = Image.new("L", (1, S))
+    for y in range(S):
+        fade.putpixel((0, y), round(255 * min(1.0, max(0.0, (L.water - y) / (L.water - L.roof) * 1.5))))
+    fade = fade.resize((S, S))
+    for layer, k in ((side_faces(L, t), 0.7), (towers(L, t), 0.3)):
+        dim_ = turned(layer, k)
+        im.alpha_composite(Image.composite(dim_, turned(layer, 0.12), fade))
+    d = ImageDraw.Draw(im)
+    for i, cx in enumerate(L.cx):
+        for col, floor in OFFICES[i]:
+            x, y = cx + col * L.p - L.ww // 2, L.dy + floor * L.rp
+            if y + L.wh < L.water - 34 * s:
+                d.rectangle([x + 1, y + 2, x + L.ww - 2, y + L.wh - 2], fill=(98, 68, 40, 255))
+    # the quay buildings in silhouette with their own few lights
+    front = front_row(L, t)
+    front = Image.merge("RGBA", [Image.new("L", (S, S), v) for v in (3, 4, 10)] + [front.getchannel("A")])
+    im.alpha_composite(front)
+    d = ImageDraw.Draw(im)
+    for x, y in ((12, 306), (67, 312), (91, 298), (121, 316), (172, 318), (205, 292), (262, 320),
+                 (286, 302), (343, 294), (370, 312), (401, 284), (425, 308)):
+        d.rectangle([round(x * s), round(y * s), round((x + 3) * s) - 1, round((y + 4) * s) - 1], fill=(150, 108, 62, 255))
+    # the river: the quay lamps drawn down into it
+    lay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    rnd = random.Random(31)
+    wl = L.water
+    for i in range(-5, 6):
+        x = S // 2 + i * round(29 * s)
+        a = 1.0 - abs(i) / 8
+        d.rectangle([x - 1, wl - round(5 * s), x + 1, wl - round(3 * s)], fill=(178, 140, 88, int(255 * a)))
+        yy, f = wl + 3, 120.0 * a
+        while yy < wl + 34 * s:
+            w = rnd.choice([0, 1, 2])
+            d.line([x - w, yy, x + w, yy], fill=(232, 168, 100, int(f)))
+            yy += rnd.choice([2, 3, 4])
+            f *= 0.82
+    im.alpha_composite(lay)
+    # crescent moon and the roof beacon on its mast
+    n = 4
+    m = Image.new("L", (S * n, S * n), 0)
+    d = ImageDraw.Draw(m)
+    mx, my, r = S - L.cx[1], 52 * s, 11 * s  # mirrors the beacon across the centre line
+    d.ellipse([(mx - r) * n, (my - r) * n, (mx + r) * n, (my + r) * n], fill=255)
+    d.ellipse([(mx - r * 0.45) * n, (my - r * 1.3) * n, (mx + r * 1.55) * n, (my + r * 0.7) * n], fill=0)
+    im.alpha_composite(tint(m.resize((S, S), Image.LANCZOS), (130, 126, 112)))
+    mast = turned(rooftops(L, t), 0.55)
+    mast.paste((0, 0, 0, 0), (0, round(79 * s), S, S))
+    im.alpha_composite(mast)
+    d = ImageDraw.Draw(im)
+    x, y, r = L.cx[1], 52 * s, 3 * s
+    d.ellipse([x - r, y - r, x + r, y + r], fill=(150, 54, 44, 255))
+    # floor under the whole plate, then dither, so every fade ends in true black
+    out = im.convert("RGB").point([max(0, v - 11) * 255 // 244 for v in range(256)] * 3)
+    noise = Image.frombytes("L", out.size, random.Random(5).randbytes(S * S)).point(lambda v: v // 128)
+    lift = ImageChops.multiply(Image.merge("RGB", [noise] * 3), out.point([255 if v > 1 else 0 for v in range(256)] * 3))
+    return ImageChops.add(out, lift)
+
+
 # ------------------------------------------------------------------ window numerals
 DIGITS = {
     "0": ".###. #...# #...# #...# #...# #...# .###.", "1": "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.",
@@ -443,8 +540,10 @@ def windows_font(L, name, style):
                     for j in range(L.lh):
                         col = mixc("#fffdf2", "#ffda8a", j / (L.lh - 1))
                         d.line([x, y + j, x + L.lw - 1, y + j], fill=col + (255,))
-                elif style == "aod":
-                    d.rectangle([x + 1, y + 1, x + L.lw - 2, y + L.lh - 2], fill=(176, 150, 108, 255))
+                elif style == "aod":  # the same panes, their lamps turned down
+                    for j in range(L.lh):
+                        col = mixc("#c9c3b0", "#bd9a5c", j / (L.lh - 1))
+                        d.line([x, y + j, x + L.lw - 1, y + j], fill=col + (255,))
                 else:  # reflection
                     d.rectangle([x, y, x + L.lw - 1, y + L.lh - 1], fill=(255, 212, 134, 255))
         if style == "lit":
@@ -538,14 +637,14 @@ def build(S):
 
     chars = "0123456789 %$ABCDEFGHIJLMNOPRSTUVWYabcdefghijlmnoprstuvwy"
     di, dx_, dtab, sh_ = sign_font(L, "sks", (255, 232, 190), chars)
-    ai, ax_, _, _ = sign_font(L, "skn", (130, 118, 100), chars)
+    ai, ax_, _, _ = sign_font(L, "skn", (166, 151, 122), chars)
     imgs.update(di)
     imgs.update(ai)
     fonts += [dx_, ax_]
     sy = round(92.5 * s - sh_ / 2)
 
-    def signs(fam):
-        return [text(L.cx[0] - round(69 * s), sy, round(138 * s), sh_, "%s %s %s", ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"],
+    def signs(fam, left=L.cx[0]):
+        return [text(left - round(69 * s), sy, round(138 * s), sh_, "%s %s %s", ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"],
                      size=sh_, family=fam, bitmap=True),
                 text(L.cx[1] - round(69 * s), sy, round(138 * s), sh_, "$ %s%%", ["[BATTERY_PERCENT]"], size=sh_, family=fam, bitmap=True)]
 
@@ -573,13 +672,9 @@ def build(S):
     water = [full_image("gl0", S, alpha(f"128 + 127 * {wave}", 0.1)), full_image("gl1", S, alpha(f"128 - 127 * {wave}", 0.1))]
     ry = round(342 * s)
 
-    # always-on: the lit windows, the signs' text and two roof lines
-    aod = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    d = ImageDraw.Draw(aod)
-    for cx in L.cx:
-        d.line([(cx - L.tw // 2, round(150 * s + 100 * s)), (cx - L.tw // 2, L.roof), (cx + L.tw // 2 - 1, L.roof),
-                (cx + L.tw // 2 - 1, round(250 * s))], fill=(56, 62, 92, 255))
-    aod.alpha_composite(colon(L, (176, 150, 108, 255), halo=False))
+    # always-on: the city after midnight behind the same window numerals and date
+    aod = night_city(L).convert("RGBA")
+    aod.alpha_composite(colon(L, (192, 170, 124, 255), halo=False))
     imgs["aod"] = aod.convert("RGB")
 
     scene = "\n    ".join([
@@ -592,7 +687,7 @@ def build(S):
             *signs("sks"),
         ], "active"),
         group("ambient", S, [
-            full_image("aod", S), *clock("ska", L.dy - pad, lit_h), *signs("skn"),
+            full_image("aod", S), *clock("ska", L.dy - pad, lit_h), signs("skn", S // 2)[0],
         ], "ambient"),
     ])
 

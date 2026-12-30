@@ -6,6 +6,7 @@ hand, the barrel and third wheel meshing with it, a ratchet wheel and an escape 
 rotating. Slim skeletonised hands with a pale lume strip float above it all."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Skeleton"
 CLOCK = "ANALOG"
@@ -424,7 +425,13 @@ def ring_image(S, Z):
         x1, y1 = polar(c, c, r1, i * 6)
         td.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(236, 238, 244, 235 if five else 130), width=round((1.7 if five else 0.9) * Z * SS))
     out.alpha_composite(down(tk, S))
-    # applied batons with bevel
+    out.alpha_composite(baton_layer(S, Z))
+    return out
+
+
+def baton_layer(S, Z, shadow=150):
+    """The applied batons with their bevel."""
+    c = S / 2
     bm = Image.new("L", (S * K, S * K), 0)
     bd = ImageDraw.Draw(bm)
     for h in range(12):
@@ -442,9 +449,8 @@ def ring_image(S, Z):
             bd.polygon(P(pts), fill=255)
     brel = relief(bm, 1.0 * Z * K, 3.4)
     bat = with_alpha(shade(flat((S * K, S * K), (206, 210, 220)), brel, 1.0, 0.75), bm)
-    bat = drop(fin(bat, S), 1, 2, 1.6, 150)
-    out.alpha_composite(bat)
-    return out
+    bat = fin(bat, S)
+    return drop(bat, 1, 2, 1.6, shadow) if shadow else bat
 
 
 def taper(d, p0, p1, w0, w1):
@@ -465,6 +471,10 @@ def _rp(r, a):
 def _arc(r, a0, a1, n=18):
     return [_rp(r, a0 + (a1 - a0) * i / n) for i in range(n + 1)]
 
+
+GEAR_LEVEL = 0.52        # always-on brightness of the wheels
+NIGHT_GAMMA = 2.6
+BRIDGE_LEVEL = 0.52      # and of the bridges over them
 
 RA = 160.0  # radius of the bridge frame
 # each bridge: paths (polylines with a width), bosses (centre, radius), screws, jewels, stripe angle
@@ -519,35 +529,62 @@ def bridges(S, Z):
     return out
 
 
-def skel_hand(S, Z, L, w, tail, shoulder, lume=True):
-    """Skeleton hand pointing at 12 about the centre: polished outline, open middle with a pale lume strip."""
+def skel_hand(S, Z, L, w, tail, shoulder, night=False):
+    """Skeleton hand pointing at 12 about the centre: polished frame, a lume blade filling it and a dark
+    seam between, so it reads as one solid hand over the movement. night: the bare hand, to be dimmed."""
     c = S / 2
     pts = [(c, c - L), (c + w / 2, c - L * shoulder), (c + w * 0.24, c + tail), (c - w * 0.24, c + tail), (c - w / 2, c - L * shoulder)]
     m = Image.new("L", (S * K, S * K), 0)
     ImageDraw.Draw(m).polygon(P(pts), fill=255)
     m = round_corners(m, 0.9 * K)
-    inner = erode(m, 9.0 * Z * K)
+    inner = erode(m, 8.0 * Z * K)
     ol = ImageChops.subtract(m, inner)
     rel = relief(ol, 0.8 * Z * K, 3.2)
     metal = flat((S * K, S * K), (232, 236, 244))
     lay = with_alpha(shade(metal, rel, 1.0, 0.95), ol)
-    if lume:
-        fillm = erode(inner, 7.0 * Z * K)  # a slim strip of lume down the middle
-        fl = with_alpha(flat((S * K, S * K), (232, 244, 208)), fillm.point(lambda v: int(v * 0.85)))
-        lay = Image.alpha_composite(fl, lay)
+    seam = with_alpha(flat((S * K, S * K), (16, 18, 24)), m)
+    fillm = erode(inner, 3.2 * Z * K)
+    seam.alpha_composite(with_alpha(flat((S * K, S * K), (228, 242, 204)), fillm))
+    lay = Image.alpha_composite(seam, lay)
+    if night:
+        return fin(lay, S)
     halo = Image.new("RGBA", m.size, (0, 0, 0, 0))
-    halo.paste((0, 0, 0, 120), (0, 0), dilate(m, 3.4 * Z * K))
+    halo.paste((0, 0, 0, 170), (0, 0), dilate(m, 4.2 * Z * K))
     lay = Image.alpha_composite(halo, lay)
     lay = fin(lay, S)
-    return drop(lay, 1.5, 3, 2.6, 190)
+    return drop(lay, 1.5, 3, 2.6, 200)
 
 
-def hand_aod(S, Z, L, w, tail, shoulder):
-    c = S / 2
-    pts = [(c, c - L), (c + w / 2, c - L * shoulder), (c + w * 0.24, c + tail), (c - w * 0.24, c + tail), (c - w / 2, c - L * shoulder)]
-    im, d = canvas(S)
-    d.polygon(P(pts), outline=(150, 154, 164, 255), width=round(1.5 * K))
-    return down(im, S)
+# ---------------------------------------------------------------- always-on
+
+
+def moonlit(im, level, centre=None):
+    """The same metal with the lights down: the whole part scaled by one level under a soft light from
+    the upper left, with no brightness cut, so every part stays whole.
+    centre: (x0, y0, S) of a sprite on the S x S dial."""
+    im = im.convert("RGBA")
+    if centre is not None:
+        x0, y0, S = centre
+        light = _night_light(S).crop((x0, y0, x0 + im.width, y0 + im.height))
+    else:
+        light = _night_light(im.width)
+    out = ImageChops.multiply(im.convert("RGB"), Image.merge("RGB", [light] * 3))
+    # a smooth curve, not a cut: bright bevels and teeth stay, the flat metal sinks towards black
+    out = out.point(lambda v: round(255 * level * (v / 255) ** NIGHT_GAMMA)).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+_LIGHTS = {}
+
+
+def _night_light(S):
+    if S not in _LIGHTS:
+        def f(x, y):
+            d = math.hypot(x - S * 0.3, y - S * 0.26) / S
+            return (255 * max(0.7, 1.0 - 0.5 * d),) * 3
+        _LIGHTS[S] = field(S, f, dither=0.0).convert("L")
+    return _LIGHTS[S]
 
 
 def cap_image(S, Z):
@@ -583,6 +620,7 @@ def build(S):
         prev_items.append((res, cx, cy, _at(rate, th0, ccw, (10, 8, 32))))
     spr, n = balance_sprite(Z)
     imgs["balance"] = spr
+    n_bal = n
     bx, by = round(c + BAL_P[0] * Z), round(c + BAL_P[1] * Z)
     sh.alpha_composite(disc_shadow(sh, bx, by, 47 * Z))
     expr, anim = sec_spin(1)
@@ -593,15 +631,21 @@ def build(S):
     imgs["minute"] = skel_hand(S, Z, S * 0.405, S * 0.07, S * 0.085, 0.32)
     imgs["cap"] = cap_image(S, Z)
 
-    # ambient: twelve dim ticks and outlined hands only
-    ai, ad = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.43, h * 30)
-        x1, y1 = polar(c, c, S * 0.46, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(110, 114, 124, 255), width=round(1.8 * SS))
-    imgs["aod"] = down(ai, S)
-    imgs["hour_aod"] = hand_aod(S, Z, S * 0.27, S * 0.092, S * 0.075, 0.34)
-    imgs["minute_aod"] = hand_aod(S, Z, S * 0.405, S * 0.07, S * 0.085, 0.32)
+    # always-on: the same movement with the lights down, the batons and solid lumed hands
+    night_gears = []
+    for (res, N, rp, spokes, rim, hub, sw, cen, rate, ccw, th0, pointed, pal), (_, cx, cy, _ang) in zip(_gear_specs(), prev_items):
+        n = imgs[res].width
+        imgs[res + "_aod"] = moonlit(imgs[res], GEAR_LEVEL, (round(cx - n / 2), round(cy - n / 2), S))
+        # turns by the minute only: nothing moves every second while the screen is dim
+        t = "(([HOUR_0_11] * 60 + [MINUTE]) * 60)"
+        night_gears.append(place_rot(res + "_aod", cx, cy, n, f"{th0:g} {'-' if ccw else '+'} {t} * {rate:.8g}"))
+    imgs["balance_aod"] = moonlit(imgs["balance"], GEAR_LEVEL, (round(bx - n_bal / 2), round(by - n_bal / 2), S))
+    night_gears.append(f'<PartImage x="{round(bx - n_bal / 2)}" y="{round(by - n_bal / 2)}" width="{n_bal}" height="{n_bal}"><Image resource="balance_aod"/></PartImage>')
+    imgs["bridges_aod"] = moonlit(imgs["bridges"], BRIDGE_LEVEL)
+    imgs["marks_aod"] = moonlit(baton_layer(S, Z, shadow=0), 0.95)
+    for key, (L, w, tail, sh_) in (("hour", (0.27, 0.092, 0.075, 0.34)), ("minute", (0.405, 0.07, 0.085, 0.32))):
+        imgs[key + "_aod"] = night_hand(skel_hand(S, Z, S * L, S * w, S * tail, sh_, night=True), lo=34, hi=214, halo=230)
+    imgs["cap_aod"] = moonlit(cap_image(S, Z), 0.8)
 
     scene = "\n    ".join([
         group("active", S, [
@@ -613,7 +657,13 @@ def build(S):
             hands(S, "hour", "minute"),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            *night_gears,
+            full_image("bridges_aod", S),
+            full_image("marks_aod", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
 
     pv = imgs["plate"].convert("RGBA")

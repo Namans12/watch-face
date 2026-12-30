@@ -1,7 +1,8 @@
 """Chalkboard: a cafe menu board in a worn round wooden frame. The time is hand-lettered in chalk; the
 date, battery and steps are written up as menu items with dotted leaders that run to meet each value.
 A steaming cup and a sprig are drawn in coloured chalk and a stub of chalk travels round the edge once a
-minute. Boards: slate, green, navy. Always-on keeps the figures and date in a light, dry stroke."""
+minute. Boards: slate, green, navy. Always-on is the same board with the lamp out: the chalk figures, cup and
+rule dimmed where they stand, and a little warm light left on the frame at the upper left."""
 import math
 
 from faces.lib import *
@@ -29,7 +30,7 @@ COLON_X = X0 + 2 * DW + GAP + 17 + COLON_W // 2
 H24 = "([IS_24_HOUR_MODE] ? [HOUR_0_23] : [HOUR_1_12])"
 
 LEFT, RIGHT = 90, 348
-ROWS = [247, 281, 315]
+ROWS = [245, 278, 311]
 CAP, ADV = 19, 14
 
 DIGITS = {
@@ -305,7 +306,11 @@ def sprig_art(S):
         outline, rib = leaf(x, y, a + side * (38 if t < 29 else 4), ln, ln * .36)
         paths += [outline, rib]
         fills.append((outline, 120))
-    return drawing(S, paths, 1.9, 47, fills=fills, wobble=.2)
+    art = drawing(S, paths, 1.9, 47, fills=fills, wobble=.2)
+    box = art.getchannel("A").point(lambda v: 255 if v > 90 else 0).getbbox()
+    out = Image.new("RGBA", art.size, (0, 0, 0, 0))
+    out.paste(art, (round((S - box[0] - box[2]) / 2), 0))
+    return out
 
 
 def rules_art(S):
@@ -347,6 +352,39 @@ def stick(S):
     return im
 
 
+# ---------------------------------------------------------------- always-on
+
+NIGHT = (182, 179, 170)     # the big figures with the lamp out
+
+
+def dimmed(im, level):
+    """The same chalk, only fainter; what would be all but black is left black."""
+    out = im.copy()
+    out.putalpha(im.getchannel("A").point(lambda v: int(v * level) if v * level >= 10 else 0))
+    return out
+
+
+def frame_night(oak):
+    """Lamp light still caught by the upper left of the frame, gone before it reaches the other side."""
+    S = oak.width
+    c = S / 2
+    n = S // 3
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            a = math.atan2((y + .5) * S / n - c, (x + .5) * S / n - c)
+            px[x, y] = int(255 * max(0.0, math.cos(a + math.radians(135))) ** 5)
+    low = lights_down(oak, level=.36, black=.17, sat=1.0)
+    out = Image.new("RGB", oak.size)
+    out.paste(low.convert("RGB"), (0, 0), oak.getchannel("A"))
+    out = ImageChops.multiply(out, Image.merge("RGB", [m.resize((S, S), Image.BICUBIC)] * 3))
+    keep = out.convert("L").point(lambda v: 255 if v >= 9 else 0)
+    out = out.convert("RGBA")
+    out.putalpha(keep)
+    return out
+
+
 # ---------------------------------------------------------------- face
 
 def build(S):
@@ -358,21 +396,21 @@ def build(S):
     # big figures
     cv_w, cv_h = R(DW + 2 * PAD), R(DH + 2 * PAD)
     dfx = []
-    for kind, args in (("d", {}), ("a", {"width": 4.6, "strength": .8, "dust": 0.0, "colour": (214, 212, 204)})):
+    for kind, args in (("d", {}), ("a", {"dust": 0.0, "colour": NIGHT})):
         rows = []
         for n in DIGITS:
             imgs[f"chalk_{kind}{n}"] = digit_image(n, s, 100 + int(n), **args)
             rows.append(f'<Character name="{n}" resource="chalk_{kind}{n}" width="{cv_w}" height="{cv_h}"/>')
         dfx.append(f'<BitmapFont name="chalk{kind}">\n      ' + "\n      ".join(rows) + "\n    </BitmapFont>")
-    for key, width, strength in (("chalk_colon", None, 1.0), ("chalk_colon_a", 1, .8)):
+    for key, colour, dust in (("chalk_colon", CHALK, .2), ("chalk_colon_a", NIGHT, 0.0)):
         W, H = R(COLON_W + 2 * PAD), cv_h
         paths = []
         for f in (.3, .7):
             cx, cy = PAD + COLON_W / 2, PAD + DH * f
-            r0 = 5.5 if width is None else 3.4
+            r0 = 5.5
             spiral = [(cx + math.cos(i / 4) * r0 * (1 - i / 70), cy + math.sin(i / 4) * r0 * (1 - i / 70)) for i in range(60)]
             paths.append([(a * s, b * s) for a, b in spiral])
-        imgs[key] = chalk(chalk_mask(W, H, paths, (4.8 if width is None else 3.2) * s, s, 77, .2), 77, s, CHALK, .2, strength)
+        imgs[key] = chalk(chalk_mask(W, H, paths, 4.8 * s, s, 77, .2), 77, s, colour, dust)
     pos = [(R(x - PAD), R(TIME_Y - PAD)) for x in DIGIT_X]
     colon_xy = (R(COLON_X - COLON_W / 2 - PAD), R(TIME_Y - PAD))
     shift = R((DW + GAP) / 2)
@@ -380,7 +418,7 @@ def build(S):
     # menu lines
     chars = "".join(sorted(set("SunMonTueWedThuFriSatJanFebMarAprMayJunJulAugSepOctNovDecDATEBATTERYSTEPS0123456789% ")))
     fi, fx, fh = chalk_font("chm", chars, s)
-    ai, ax, _ = chalk_font("chx", chars, s, width=2.0, strength=.75)
+    ai, ax, _ = chalk_font("chx", chars, s, strength=.66)
     imgs.update(fi)
     imgs.update(ai)
     adv = round(ADV * s)
@@ -438,6 +476,10 @@ def build(S):
     def full(res, tintc=None):
         return img(res, 0, 0, S, S, tintc)
 
+    lead = (f"([IS_24_HOUR_MODE] ? (floor([HOUR_0_23] / 10) == 1 ? {-R(5)} : 0) : "
+            f"([HOUR_1_12] >= 10 ? {-R(5)} : ([HOUR_1_12] < 2 ? {-R(5)} : 0)))")
+    nudge = f"{lead} + ([MINUTE] % 10 == 1 ? {R(3)} : 0)"
+
     def time_parts(kind, colon):
         out = []
         for p, expr in enumerate((f"floor({H24} / 10)", f"{H24} % 10", "floor([MINUTE] / 10)", "[MINUTE] % 10")):
@@ -448,7 +490,7 @@ def build(S):
                 t = t.replace("<Text ", f'<Transform target="alpha" value="{xml_escape(e)}"/><Text ', 1)
             out.append(t)
         out.append(img(colon, colon_xy[0], colon_xy[1], R(COLON_W + 2 * PAD), cv_h))
-        e = f"[IS_24_HOUR_MODE] ? 0 : ([HOUR_1_12] < 10 ? {-shift} : 0)"
+        e = f"([IS_24_HOUR_MODE] ? 0 : ([HOUR_1_12] < 10 ? {-shift} : 0)) + {nudge}"
         return (f'<Group name="time_{kind}" x="0" y="0" width="{S}" height="{S}"><Transform target="x" value="{xml_escape(e)}"/>\n      '
                 + "\n      ".join(out) + "</Group>")
 
@@ -459,7 +501,13 @@ def build(S):
     active = [full("chalk_board", cfg(0)), full("chalk_cup", cfg(1)), steam, time_parts("d", "chalk_colon"),
               full("chalk_rules", cfg(1)), full("chalk_labels", cfg(1)), full("chalk_leaders"), *extras, *values(),
               full("chalk_sprig", cfg(1)), full("chalk_frame"), part_image("chalk_stick", 0, 0, S, S, inner=SECOND_GLIDE)]
-    ambient = [time_parts("a", "chalk_colon_a"), value(0, "%s %s %s", ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"], 10, "chx")
+    imgs["chalk_cup_a"] = dimmed(imgs["chalk_cup"], .62)
+    imgs["chalk_steam_a"] = dimmed(imgs["chalk_steam"], .45)
+    imgs["chalk_rules_a"] = dimmed(imgs["chalk_rules"], .42)
+    imgs["chalk_frame_a"] = frame_night(imgs["chalk_frame"])
+    imgs["chalk_sprig_a"] = dimmed(imgs["chalk_sprig"], .36)
+    ambient = [full("chalk_frame_a"), full("chalk_cup_a", cfg(1)), full("chalk_steam_a", "#fff0eee6"),
+               full("chalk_rules_a", cfg(1)), full("chalk_sprig_a", cfg(1)), time_parts("a", "chalk_colon_a"), value(0, "%s %s %s", ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"], 10, "chx")
                .replace(f'x="{right - 10 * adv}"', f'x="{(S - 10 * adv) // 2}"').replace('align="END"', 'align="CENTER"')]
     scene = "\n    ".join([group("active", S, active, "active"), group("ambient", S, ambient, "ambient")])
 
@@ -472,8 +520,8 @@ def build(S):
     put("chalk_cup", accent)
     put("chalk_steam", "#f0eee6")
     for p, n in enumerate("1008"):
-        prev.alpha_composite(imgs[f"chalk_d{n}"], pos[p])
-    prev.alpha_composite(imgs["chalk_colon"], colon_xy)
+        prev.alpha_composite(imgs[f"chalk_d{n}"], (pos[p][0] - R(5), pos[p][1]))
+    prev.alpha_composite(imgs["chalk_colon"], (colon_xy[0] - R(5), colon_xy[1]))
     put("chalk_rules", accent)
     put("chalk_labels", accent)
     put("chalk_leaders")

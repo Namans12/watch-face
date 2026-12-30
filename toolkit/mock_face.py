@@ -351,6 +351,8 @@ def render(name, S, hhmmss, ambient=False, spec=None, transparent=False, data=No
                 lay = lay.rotate(-rot, resample=Image.BICUBIC)
             out.alpha_composite(lay, (round(px0), round(py0)))
         elif tag == "ComplicationSlot":
+            if ambient and any(v.get("target") == "alpha" and v.get("value") == "0" for v in el.findall("Variant")):
+                return  # the watch hides these on always-on
             sx, sy = ox + float(el.get("x")), oy + float(el.get("y"))
             pol = el.find("DefaultProviderPolicy")
             want = pol.get("defaultSystemProviderType") if pol is not None else "RANGED_VALUE"

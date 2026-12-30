@@ -2,6 +2,8 @@
 and heart rate by default; long-press the face and tap Customise to swap any of them for
 weather, calendar, sunrise...). Ranged data eases round its ring when it changes; a
 single bead circles the rim with the seconds. Four colour themes."""
+import random
+
 from faces.lib import *
 
 NAME = "Trio"
@@ -9,6 +11,19 @@ CLOCK = "DIGITAL"
 
 THEMES = [("Citrus", ["#ffb547", "#ffe2b0", "#3a2a12"]), ("Lagoon", ["#3fd6c6", "#c6fff7", "#0f3633"]),
           ("Rose", ["#ff6f91", "#ffd3de", "#3a1422"]), ("Volt", ["#c6ff3d", "#ecffc4", "#25320c"])]
+
+
+def soft_glow(S, cx, cy, rx, ry, peak):
+    """White light that reaches black continuously (dithered), tinted live by the theme."""
+    rnd = random.Random(11)
+    a = Image.new("L", (S, S), 0)
+    p = a.load()
+    for y in range(S):
+        for x in range(S):
+            dd = math.hypot((x - cx) / rx, (y - cy) / ry)
+            if dd < 1:
+                p[x, y] = max(0, int(peak * (1 - dd * dd) ** 2 + rnd.random() - 0.5))
+    return tint(a, (255, 255, 255))
 
 
 def build(S):
@@ -32,10 +47,17 @@ def build(S):
     imgs["glow"] = tint(gl, (255, 255, 255))
 
     di, dx, size, t, b = digit_font("tr", "SpaceGrotesk", S * 0.25, wght=600, colour="#ffffff", to="#e9ecf2")
-    da, dax, sa, _, _ = digit_font("ta", "SpaceGrotesk", S * 0.25, wght=300, colour="#8a8f99")
+    da, dax, sa, _, _ = digit_font("ta", "SpaceGrotesk", S * 0.25, wght=600, colour="#b9bcc4", to="#9a9ea8")
     imgs.update(di)
     imgs.update(da)
     ty = S * 0.385 - (t + b) / 2
+    imgs["glow_low"] = soft_glow(S, c, S * 0.385, S * 0.42, S * 0.22, 36)
+    marks, md = canvas(S)
+    for i in (1, 2, 4, 5, 7, 8, 10, 11):  # beads of the seconds track as markers, clear of the watch's own dot and icon
+        x, y = polar(c, c, S * 0.475, i * 30)
+        r = 2.4 * SS
+        md.ellipse([x * SS - r, y * SS - r, x * SS + r, y * SS + r], fill=(255, 255, 255, 150))
+    imgs["marks"] = down(marks, S)
     D, yy = S * 0.235, S * 0.72
     slots = [ring_slot(i + 1, S * x, yy, D, prov, f"slot_{i}", cfg(0), "#ffffff", cfg(2), sub=cfg(1))
              for i, (x, prov) in enumerate(((0.25, "WATCH_BATTERY"), (0.5, "STEP_COUNT"), (0.75, "HEART_RATE")))]
@@ -55,7 +77,12 @@ def build(S):
             time_text("hh:mm", 0, ty, S, size, "tr", size), sec,
         ], "active"),
         *slots,
-        group("ambient", S, [time_text("hh:mm", 0, ty, S, sa, "ta", sa)], "ambient"),
+        group("ambient", S, [
+            part_image("glow_low", 0, 0, S, S).replace("<PartImage ", f'<PartImage tintColor="{cfg(0)}" ', 1),
+            part_image("marks", 0, 0, S, S).replace("<PartImage ", f'<PartImage tintColor="{cfg(0)}" ', 1),
+            date.replace(f'tintColor="{cfg(1)}"', f'tintColor="{cfg(1)}" alpha="160"'),
+            time_text("hh:mm", 0, ty, S, sa, "ta", sa),
+        ], "ambient"),
     ])
     prev = imgs["bg"].convert("RGBA")
     return {"images": imgs, "scene": scene, "bitmap_fonts": dx + "\n    " + dax, "preview": prev.convert("RGB"),

@@ -2,17 +2,19 @@
 an uneven wash carries a fine measured grid; the digits are constructed from stems and arcs, outlined,
 cross-hatched, with faint centre lines and construction circles. A dimension line under them reads
 the date, two leader notes read battery and steps, and a title block holds pulse and seconds. A
-compass arc sweeps the sheet edge once a minute. Sheets: Blueprint, Whiteprint and Graphite."""
+compass arc sweeps the sheet edge once a minute. Always-on is the same drawing with the lamp turned
+down: the hatched figures glow in chalk on a black sheet, with the grid and dimension lines in drawing
+blue. Sheets: Blueprint, Whiteprint and Graphite."""
 from faces.lib import *
 
 NAME = "Blueprint"
 CLOCK = "DIGITAL"
 
-# paper, ink
+# paper, ink, always-on chalk, always-on drawing lines
 THEMES = [
-    ("Blueprint", ["#21548f", "#eef5ff"]),
-    ("Whiteprint", ["#eee7d3", "#1f3359"]),
-    ("Graphite", ["#41454c", "#efede6"]),
+    ("Blueprint", ["#21548f", "#eef5ff", "#b4d4ff", "#4f8fe0"]),
+    ("Whiteprint", ["#eee7d3", "#1f3359", "#eee5cc", "#7f93c4"]),
+    ("Graphite", ["#41454c", "#efede6", "#dddad0", "#8a93a6"]),
 ]
 TINTED_GLYPHS = ("bpd", "bpa", "bpt")
 K = 4
@@ -147,14 +149,13 @@ def _chalk(a, seed):
 
 
 def digit(ch, s, style="full"):
-    """One white-ink digit cell. style: 'full' drawing, or 'aod' outline only."""
+    """One white-ink digit cell. style: 'full' drawing, or 'aod', the same figure with the lamp turned down."""
     cw, chh = DW + 2 * PX, DH + 2 * PY
     size = (cw * K, chh * K)
     paths = _paths(ch)
     mask = _stroke_mask(size, paths, PX, PY, K)
     if style == "aod":
-        a = _outline(mask, K, 1.7).point(lambda v: v * 180 // 255)
-        return tint(a, (255, 255, 255)).resize((round(cw * s), round(chh * s)), Image.LANCZOS)
+        return _night_body(mask, size, (round(cw * s), round(chh * s)))
     con = Image.new("L", size, 0)
     d = ImageDraw.Draw(con)
 
@@ -183,6 +184,14 @@ def digit(ch, s, style="full"):
     return tint(_chalk(a, ord(ch)), (255, 255, 255))
 
 
+def _night_body(mask, size, out):
+    """A chalk-filled figure at night: a faint even body, its cross-hatching and its drawn edge."""
+    a = mask.point(lambda v: v * 30 // 255)
+    a = ImageChops.lighter(a, ImageChops.multiply(mask, _hatch(size, K, 6.2, 1.5)).point(lambda v: v * 135 // 255))
+    a = ImageChops.lighter(a, _outline(mask, K, 2.3).point(lambda v: v * 235 // 255))
+    return tint(a.resize(out, Image.LANCZOS), (255, 255, 255))
+
+
 def colon(s, style="full"):
     cw, chh = 26, DH + 2 * PY
     size = (cw * K, chh * K)
@@ -193,7 +202,7 @@ def colon(s, style="full"):
     for y in ys:
         md.ellipse([(x - r) * K, (y - r) * K, (x + r) * K, (y + r) * K], fill=255)
     if style == "aod":
-        a = _outline(mask, K, 1.6).point(lambda v: v * 180 // 255)
+        return _night_body(mask, size, (round(cw * s), round(chh * s)))
     else:
         con = Image.new("L", size, 0)
         d = ImageDraw.Draw(con)
@@ -204,7 +213,7 @@ def colon(s, style="full"):
         a = ImageChops.lighter(a, ImageChops.multiply(mask, _hatch(size, K, 5)).point(lambda v: v * 160 // 255))
         a = ImageChops.lighter(a, _outline(mask, K, 2.2))
     a = a.resize((round(cw * s), round(chh * s)), Image.LANCZOS)
-    return tint(_chalk(a, 58) if style != "aod" else a, (255, 255, 255))
+    return tint(_chalk(a, 58), (255, 255, 255))
 
 
 def time_font(name, s, style):
@@ -326,7 +335,7 @@ TX = (438 - TOTAL) / 2
 TY = 142
 LEFT, RIGHT = TX + PX, TX + TOTAL - PX
 DIM_Y = 287
-BLOCK = (102, 312, 336, 366)
+BLOCK = (135, 303, 303, 353)
 RIM = 205
 
 
@@ -361,35 +370,53 @@ def drawing(S):
     ink.line([(hx, TY), (hx, TY + DH)], 190, 1.1)
     ink.arrow((hx, TY), (hx, TY + 20))
     ink.arrow((hx, TY + DH), (hx, TY + DH - 20))
-    mx, my = RIGHT + 17, TY + DH / 2
+    mx, my = RIGHT + 16, TY + DH / 2
     ink.circle(mx, my, 8, 150, 1.0)
-    ink.line([(mx - 13, my), (mx + 13, my)], 150, 0.9)
-    ink.line([(mx, my - 13), (mx, my + 13)], 150, 0.9)
+    ink.line([(mx - 10, my), (mx + 10, my)], 150, 0.9)
+    ink.line([(mx, my - 10), (mx, my + 10)], 150, 0.9)
     # title block
     x0, y0, x1, y1 = BLOCK
     ink.d.rectangle([v * ink.k for v in BLOCK], fill=20)
     ink.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], 225, 1.4)
-    cw = (x1 - x0) / 3
-    for i in (1, 2):
-        ink.line([(x0 + i * cw, y0), (x0 + i * cw, y1)], 150, 1.0)
+    cw = (x1 - x0) / 2
+    ink.line([(x0 + cw, y0), (x0 + cw, y1)], 150, 1.0)
     ink.line([(x0, y0 + 19), (x1, y0 + 19)], 110, 0.9)
-    for i, name in enumerate(("PULSE", "SEC", "SCALE")):
-        ink.text(x0 + (i + 0.5) * cw, y0 + 10, name, 12.5, 200, 600)
-    ink.text(x0 + 2.5 * cw, y0 + 36.5, "1 : 1", 19, 240, 500)
-    # registration marks and a projection centre line
-    ink.line([(c, 376), (c, 394)], 130, 0.9)
-    ink.line([(c - 9, 385), (c + 9, 385)], 130, 0.9)
-    ink.circle(c, 385, 5, 130, 0.9)
+    for i, name in enumerate(("PULSE", "SEC")):
+        ink.text(x0 + (i + 0.5) * cw, y0 + 10, name, 13, 200, 600)
     return ink.image()
 
 
 def ambient_sheet(S):
+    """The sheet at night (tinted live): the heavy grid lines and the figures' dimension lines."""
     ink = Ink(S)
-    for x, s in ((LEFT, 1), (RIGHT, -1)):
-        ink.line([(x, DIM_Y), (219 - s * 74, DIM_Y)], 110, 1.1)
-        ink.arrow((x, DIM_Y), (x + s * 20, DIM_Y), 120, 10, 3.2)
-        ink.line([(x, DIM_Y - 7), (x, DIM_Y + 7)], 90, 1.0)
-    return tint(ink.a.resize((S, S), Image.LANCZOS), (255, 255, 255))
+    step = 438 / 8
+    for i in range(-3, 4):
+        p = 219 + i * step
+        ink.line([(p, 0), (p, 438)], 92, 1.0)
+        ink.line([(0, p), (438, p)], 92, 1.0)
+    fade = field(S, lambda x, y: (round(255 * max(0.0, min(1.0, 2.1 * (0.93 - math.hypot(x / S - 0.5, y / S - 0.5) * 2)))),) * 3,
+                 dither=0).convert("L")
+    a = ImageChops.multiply(ink.a.resize((S, S), Image.LANCZOS), fade)
+    s = S / 438
+    a.paste(0, (round((LEFT - 8) * s), round((TY - 8) * s), round((RIGHT + 8) * s), round((DIM_Y + 14) * s)))  # keep the time clear
+    dim = Ink(S)
+    for x, sx in ((LEFT, 1), (RIGHT, -1)):
+        dim.line([(x, TY + DH + 6), (x, DIM_Y + 8)], 150, 1.1)
+        dim.line([(x, DIM_Y), (219 - sx * 74, DIM_Y)], 225, 1.3)
+        dim.arrow((x, DIM_Y), (x + sx * 20, DIM_Y), 255, 11, 3.6)
+    hx = LEFT - 16
+    for y in (TY, TY + DH):
+        dim.line([(hx - 6, y), (LEFT - 5, y)], 150, 1.0)
+    dim.line([(hx, TY), (hx, TY + DH)], 190, 1.1)
+    dim.arrow((hx, TY), (hx, TY + 20))
+    dim.arrow((hx, TY + DH), (hx, TY + DH - 20))
+    mx, my = RIGHT + 16, TY + DH / 2
+    dim.circle(mx, my, 8, 170, 1.0)
+    dim.line([(mx - 10, my), (mx + 10, my)], 170, 0.9)
+    dim.line([(mx, my - 10), (mx, my + 10)], 170, 0.9)
+    for i in range(0, 60, 5):  # the hour ticks of the compass track
+        dim.line([polar(219, 219, RIM - 8, i * 6), polar(219, 219, RIM, i * 6)], 170, 1.2)
+    return tint(ImageChops.lighter(a, dim.a.resize((S, S), Image.LANCZOS)), (255, 255, 255))
 
 
 def compass(S, s):
@@ -419,7 +446,7 @@ def build(S):
     ink_c = cfg(1)
 
     def tinted(res):
-        i = 0 if res == "paper" else 1
+        i = {"paper": 0, "asheet": 3}.get(res, 1)
         return f'<PartImage x="0" y="0" width="{S}" height="{S}" tintColor="{cfg(i)}"><Image resource="{res}"/></PartImage>'
 
     def clock(fam):
@@ -434,7 +461,7 @@ def build(S):
                     bitmap=True, align=align).replace("<PartText ", f'<PartText tintColor="{ink_c}" ', 1)
 
     x0, y0, x1, y1 = BLOCK
-    cw = (x1 - x0) / 3
+    cw = (x1 - x0) / 2
     date = lambda: label(219, DIM_Y, 144, "%s %s %s", ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"])
     pulse = ('<Condition><Expressions><Expression name="hr">[HEART_RATE] &gt; 0</Expression></Expressions>'
              f'<Compare expression="hr">{label(x0 + cw / 2, y0 + 36.5, cw, "%s", ["[HEART_RATE]"])}</Compare>'
@@ -451,8 +478,9 @@ def build(S):
             label(350, 96, 96, "%s", ["[STEP_COUNT]"], "END"),
             date(), pulse, secs, compass(S, s),
         ], "active"),
-        group("ambient", S, [clock("bpa"), tinted("asheet"),
-                             f'<Group name="aoddate" x="0" y="0" width="{S}" height="{S}" alpha="140">{date()}</Group>'], "ambient"),
+        group("ambient", S, [tinted("asheet"), clock("bpa").replace(f'tintColor="{ink_c}"', f'tintColor="{cfg(2)}"', 1),
+                             f'<Group name="aoddate" x="0" y="0" width="{S}" height="{S}" alpha="170">'
+                             + date().replace(f'tintColor="{ink_c}"', f'tintColor="{cfg(2)}"', 1) + '</Group>'], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([dxml, axml, txml]),
             "configs": configs, "strings": strings}

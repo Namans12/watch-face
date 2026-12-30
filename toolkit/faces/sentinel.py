@@ -43,7 +43,7 @@ def pt(S, x, y):
 GW, GH, T = 100, 140, 27
 GLYPHS = {
     "0": ([[(0, 0), (100, 0), (100, 140), (0, 140)]], [[(T, T), (100 - T, T), (100 - T, 140 - T), (T, 140 - T)]]),
-    "1": ([[(32, 0), (78, 0), (78, 140), (50, 140), (50, 40), (6, 40), (6, 30)]], []),
+    "1": ([[(40, 0), (86, 0), (86, 140), (58, 140), (58, 40), (14, 40), (14, 30)]], []),   # ink centred in its cell
     "2": ([[(0, 0), (100, 0), (100, 74), (27, 74), (27, 113), (100, 113), (100, 140), (0, 140), (0, 47), (73, 47), (73, 27), (0, 27)]], []),
     "3": ([[(0, 0), (100, 0), (100, 140), (0, 140), (0, 113), (73, 113), (73, 83), (14, 83), (14, 57), (73, 57), (73, 27), (0, 27)]], []),
     "4": ([[(66, 0), (100, 0), (100, 140), (72, 140), (72, 113), (0, 113), (0, 88)]], [[(72, 40), (72, 88), (32, 88)]]),
@@ -100,7 +100,7 @@ def _vramp(h, stops):
 
 
 def chrome_font(name, S, hpx, chars="0123456789:", mode="chrome"):
-    """Bitmap font of bevelled chrome digits (mode 'chrome') or dim hairline outlines (mode 'aod').
+    """Bitmap font of bevelled chrome digits (mode 'chrome') or the same digits with the lights low (mode 'aod').
     Returns (images, xml, height, digit_top, digit_bottom)."""
     k = 4
     m = max(5, round(hpx * 0.1))          # margin for glow and shadow
@@ -118,10 +118,8 @@ def chrome_font(name, S, hpx, chars="0123456789:", mode="chrome"):
         if ch == ":":
             ox = (W - round(hpx * 0.74 * k * 0.27)) // 2 - round(hpx * 0.74 * k * 0.365)
         mask.paste(mask_g, (ox, m * k))
-        if mode == "aod":
-            edge = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(2 * k + 1)))
-            out = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-            out.paste((120, 126, 132, 255), (0, 0), edge)
+        if mode == "aod":      # less glow, lower light
+            out = _chrome_render(mask, k, hpx, m, 0.04).point([round(v * 0.82) for v in range(256)] * 3 + list(range(256)))
         else:
             out = _chrome_render(mask, k, hpx, m)
         out = out.convert("RGBa").resize((adv, H), Image.LANCZOS).convert("RGBA")
@@ -132,7 +130,7 @@ def chrome_font(name, S, hpx, chars="0123456789:", mode="chrome"):
     return imgs, xml, H, m, m + hpx
 
 
-def _chrome_render(mask, k, hpx, m):
+def _chrome_render(mask, k, hpx, m, glow_k=0.55):
     W, H = mask.size
     bev = max(1.7, hpx * 0.05) * k
     A = mask.filter(ImageFilter.GaussianBlur(bev * 0.5))
@@ -148,7 +146,7 @@ def _chrome_render(mask, k, hpx, m):
     face = body.convert("RGBA")
     face.putalpha(mask.filter(ImageFilter.GaussianBlur(k * 0.3)))
     glow_ = Image.new("RGBA", (W, H), MINT_RGB + (0,))
-    glow_.putalpha(mask.filter(ImageFilter.GaussianBlur(k * 2.4)).point(lambda v: int(min(255, v * 0.55))))
+    glow_.putalpha(mask.filter(ImageFilter.GaussianBlur(k * 2.4)).point(lambda v: int(min(255, v * glow_k))))
     under = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     under.paste((0, 8, 4, 210), (int(k * 1.0), int(k * 2.2)), mask.filter(ImageFilter.GaussianBlur(k * 1.0)))
     res = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -283,6 +281,52 @@ def energy_ring(S):
     return out
 
 
+def night_art(S):
+    """Ambient: the same armoured case with its lights low. Soft light from the upper left on the steel bezel
+    and the gold clasps, the green wedges and circuit lines glowing faintly, the dial falling to black."""
+    base = base_art(S).convert("RGB")
+    low = lights_down(base, level=0.46, black=0.58).convert("RGB")
+    c = S / 2
+    weight = Image.new("L", (S, S), 0)
+    px = weight.load()
+    for y in range(S):
+        for x in range(S):
+            dx, dy = (x + 0.5 - c) / c, (y + 0.5 - c) / c
+            r = math.hypot(dx, dy)
+            if r > 1:
+                continue
+            light = max(0.0, -(dx + dy) / (1.414 * max(r, 1e-6)))     # 1 towards the upper left
+            if abs(dy) < 0.26 and abs(dx) > 0.70:
+                w = 0.55                                               # around the two clasps
+            elif r > 0.81:
+                w = 0.06 + 0.94 * light ** 2.2
+            else:
+                w = 0.26
+            px[x, y] = round(255 * w)
+    weight = weight.filter(ImageFilter.GaussianBlur(2))
+    out = ImageChops.multiply(low, Image.merge("RGB", [weight] * 3))
+    r_, g_, _ = base.split()
+    green = ImageChops.multiply(ImageChops.subtract(g_, r_).point(lambda v: 255 if v > 42 else 0),
+                                g_.point(lambda v: 255 if v > 105 else 0)).filter(ImageFilter.GaussianBlur(0.6))
+    out = ImageChops.lighter(out, ImageChops.multiply(base.point([round(v * 0.58) for v in range(256)] * 3),
+                                                      Image.merge("RGB", [green] * 3)))
+    out = Image.composite(out, Image.new("RGB", (S, S)), out.convert("L").point(lambda v: 0 if v < 14 else 255))
+    # the gold clasps keep their engraving, the left one (nearer the light) a little brighter
+    gold = lights_down(base, level=0.52, black=0.28, sat=1.0).convert("RGB")
+    r_, _, b_ = base.split()
+    warm = ImageChops.subtract(r_, b_).point(lambda v: 255 if v > 22 else 0).filter(ImageFilter.MedianFilter(5))
+    side = Image.new("L", (S, S), 0)
+    sd = ImageDraw.Draw(side)
+    sd.rectangle([0, round(S * 0.36), round(S * 0.17), round(S * 0.64)], fill=255)
+    sd.rectangle([round(S * 0.83), round(S * 0.36), S, round(S * 0.64)], fill=255)
+    out = ImageChops.lighter(out, ImageChops.multiply(gold, Image.merge("RGB", [ImageChops.multiply(warm, side)] * 3)))
+    # a smooth, faint green sheen on the upper plates of the dial
+    sheen_ = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(sheen_).ellipse([S * 0.24, S * 0.14, S * 0.62, S * 0.42], fill=46)
+    sheen_ = sheen_.filter(ImageFilter.GaussianBlur(S * 0.075))
+    return ImageChops.lighter(out, ImageChops.multiply(base, Image.merge("RGB", [sheen_] * 3))).convert("RGBA")
+
+
 # ---------------------------------------------------------------- live bits
 
 def live_arcs(S):
@@ -350,21 +394,13 @@ def build(S):
     imgs.update(pair_icons(S))
     hpx = round(S * 0.1486)
     fi, fx, size, dtop, dbot = chrome_font("sn", S, hpx)
-    ai, ax, asz, adt, adb = chrome_font("sa", S, round(S * 0.12), mode="aod")
+    ai, ax, asz, adt, adb = chrome_font("sa", S, hpx, mode="aod")
     imgs.update(fi)
     imgs.update(ai)
     ty = c - (dtop + dbot) / 2 - 1
-    tya = c - (adt + adb) / 2
+    tya = c - (adt + adb) / 2 - 1
 
-    # ambient: hairline bezel ring, twelve ticks and outlined digits
-    am, ad = canvas(S)
-    for r_ in (S * 0.4985, S * 0.402):
-        ad.ellipse([(c - r_) * SS, (c - r_) * SS, (c + r_) * SS, (c + r_) * SS], outline=(70, 78, 74, 255), width=int(1.2 * SS))
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.43, h * 30)
-        x1, y1 = polar(c, c, S * 0.46, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(110, 150, 126, 255), width=int((2.2 if h % 3 == 0 else 1.4) * SS))
-    imgs["aod"] = down(am, S)
+    imgs["aod"] = night_art(S)
 
     scene = "\n    ".join([
         group("active", S, [

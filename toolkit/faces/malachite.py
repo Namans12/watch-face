@@ -4,6 +4,7 @@ into Malachite, Lapis or Tiger's eye, with a light-tone overlay and mineral glin
 chapter ring, faceted applied indices, dauphine hands and seconds hand are baked in yellow gold."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Malachite"
 CLOCK = "ANALOG"
@@ -231,17 +232,16 @@ def _lozenge(d, S, ang, r0, r1, w):
     d.line(P(tip0, tip1), fill=_gold(0.18 + 0.5 * fl), width=max(1, int(0.6 * SS)))
 
 
-def indices(S):
+def indices(S, shade_on=True):
     lay, d = canvas(S)
     for h in range(12):
         long = h % 3 == 0
         _lozenge(d, S, h * 30, S * (0.355 if long else 0.385), S * 0.448, S * (0.028 if long else 0.02))
     out = down(lay, S)
-    b = Image.new("RGBA", out.size, (0, 0, 0, 0))
-    return _shadow(out, 1, 3, 2.2, 150)
+    return _shadow(out, 1, 3, 2.2, 150) if shade_on else out
 
 
-def dauphine(S, L, w, tail, shoulder=0.2):
+def dauphine(S, L, w, tail, shoulder=0.2, shade_on=True):
     c = S / 2
     im, d = canvas(S)
     P = lambda *pts: [(x * SS, y * SS) for x, y in pts]
@@ -261,18 +261,50 @@ def dauphine(S, L, w, tail, shoulder=0.2):
     d.line(P(tip, rs, rt), fill=_gold(0.12), width=max(1, int(0.8 * SS)))
     d.line(P((c, c - L * 0.97), (c, c - L * 0.45)), fill=_gold(1.0), width=max(1, int(0.8 * SS)))
     out = down(im, S)
+    if not shade_on:
+        return out
     ol = Image.new("RGBA", out.size, (0, 0, 0, 0))
     ol.paste((4, 8, 6, 190), (0, 0), out.getchannel("A").filter(ImageFilter.MaxFilter(3)))
     ol.alpha_composite(out)
     return _shadow(ol, 2, 4, 3.0, 165)
 
 
-def hand_outline(S, L, w, tail, shoulder=0.2, col=(150, 120, 46)):
+# ---------------------------------------------------------------- always-on: the same stone by moonlight
+
+def night_stone(S, dial):
+    """The same banded stone in a pool of light just off centre (grey, tinted live like the lit dial):
+    only the crests of the bands catch it, the grooves and seams and everything further out are black."""
     c = S / 2
-    im, d = canvas(S)
-    pts = [(c, c - L), (c + w / 2, c - L * shoulder), (c + w * 0.2, c + tail), (c - w * 0.2, c + tail), (c - w / 2, c - L * shoulder)]
-    d.polygon([(x * SS, y * SS) for x, y in pts], outline=col + (255,), width=int(1.5 * SS))
-    return down(im, S)
+    src = dial.convert("L").load()
+    out = Image.new("L", (S, S), 0)
+    px = out.load()
+    for y in range(S):
+        for x in range(S):
+            dx, dy = (x - 0.92 * c) / c, (y - 0.90 * c) / c
+            along, across = (dx - dy) * 0.7071, (dx + dy) * 0.7071  # the glint lies along the onward sweep of a reflection
+            pool = 1 - _smooth(0.08, 1.0, math.hypot(along / 0.72, across / 0.50))
+            if pool <= 0:
+                continue
+            v = src[x, y] / 255
+            crest = max(0.0, (v - 0.43) / 0.40)
+            n = max(255 * min(1.0, crest) ** 1.2 * pool ** 0.9, 44 * v * pool)  # crests lit, the stone between barely there
+            px[x, y] = 0 if n < 14 else round(n)
+    return out.convert("RGB")
+
+
+def night_rim(ring):
+    """A hint of the gold chapter ring where the moon strikes it, upper left."""
+    S = ring.width
+    c = S / 2
+    out = ring.copy()
+    px = out.load()
+    for y in range(S):
+        for x in range(S):
+            r, g, b, a = px[x, y]
+            if a:
+                k = 0.66 * max(0.0, math.cos(math.atan2(y - c, x - c) + 2.25)) ** 7
+                px[x, y] = (round(r * k), round(g * k), round(b * k), a) if r * k >= 8 else (0, 0, 0, a)
+    return out
 
 
 def cap(S):
@@ -333,14 +365,13 @@ def build(S):
     imgs["hour"] = dauphine(S, S * 0.255, S * 0.036, S * 0.05)
     imgs["minute"] = dauphine(S, S * 0.405, S * 0.027, S * 0.06, shoulder=0.16)
 
-    ai, ad = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.42, h * 30)
-        x1, y1 = polar(c, c, S * 0.452, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(150, 120, 46, 255), width=int((2.2 if h % 3 == 0 else 1.5) * SS))
-    imgs["aod"] = down(ai, S)
-    imgs["hour_aod"] = hand_outline(S, S * 0.255, S * 0.036, S * 0.05)
-    imgs["minute_aod"] = hand_outline(S, S * 0.405, S * 0.027, S * 0.06, shoulder=0.16)
+    # always-on: the same stone by moonlight, solid gold hands and markers, a hint of the rim
+    imgs["aod_dial"] = night_stone(S, imgs["dial"])
+    imgs["aod_rim"] = night_rim(imgs["ring"])
+    imgs["aod_marks"] = night_hand(indices(S, shade_on=False), lo=62, hi=172, halo=0)
+    imgs["hour_aod"] = night_hand(dauphine(S, S * 0.255, S * 0.036, S * 0.05, shade_on=False), lo=96, hi=218, halo=215)
+    imgs["minute_aod"] = night_hand(dauphine(S, S * 0.405, S * 0.027, S * 0.06, shoulder=0.16, shade_on=False), lo=96, hi=218, halo=215)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=70, hi=190, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -358,6 +389,12 @@ def build(S):
             seconds_hand(S),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            _tinted(full_image("aod_dial", S), 0),
+            full_image("aod_rim", S),
+            full_image("aod_marks", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": _preview(S, imgs, THEMES[0]), "configs": configs, "strings": strings}

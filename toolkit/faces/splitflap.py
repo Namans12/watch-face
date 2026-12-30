@@ -2,17 +2,18 @@
 (hours over minutes) carry warm-white grotesque numerals, each with its hairline split, hinge pins and
 a curved sheen: lit above the fold, shaded below. A small flap pair shows weekday and day. In the last
 half second of every minute a fold shadow drops across the minute flaps. Colourways (Black, Graphite,
-Bone) tint the face plate and the flaps. Always-on keeps thin dim numerals on black."""
+Bone) tint the face plate and the flaps. Always-on is the same clock in the dark: cream figures on
+shadowed flaps, lamp light on their upper-left edges, the split and the spindles."""
 from faces.lib import *
 
 NAME = "Splitflap"
 CLOCK = "DIGITAL"
 
-# face plate, flaps
+# face plate, flaps, the lamp light they catch on always-on
 THEMES = [
-    ("Black", ["#242427", "#36363b"]),
-    ("Graphite", ["#6a6e75", "#3a3d44"]),
-    ("Bone", ["#e6dfcc", "#33312d"]),
+    ("Black", ["#242427", "#36363b", "#e4e2e0"]),
+    ("Graphite", ["#6a6e75", "#3a3d44", "#b4c8ee"]),
+    ("Bone", ["#e6dfcc", "#33312d", "#ffdca0"]),
 ]
 INK = "#f3ead6"
 LIGHT = math.radians(-135)
@@ -233,6 +234,62 @@ def fold(S, boxes, r, scale=1.0, small=False):
     return out
 
 
+def night_flaps(S, boxes, r, s):
+    """Flap leaves in a dark room (greyscale, tinted live): a breath of sheen at the top of each leaf and
+    under the split, and lamp light on the edges that face the upper left."""
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for x, y, w, h in boxes:
+        m = _rr(w, (0, 0, w, h), r) if w == h else _rr(max(w, h), (0, 0, w, h), r).crop((0, 0, w, h))
+        body = Image.new("L", (w, h))
+        px = body.load()
+        lamp = Image.new("L", (w, h))
+        lp = lamp.load()
+        for j in range(h):
+            for i in range(w):
+                t = j / (h / 2)
+                side = 1 - 0.45 * i / w
+                v = 27 * max(0.0, 1 - t / 0.85) if t < 1 else 17 * max(0.0, 1 - (t - 1) / 0.45)
+                v *= side
+                px[i, j] = int(v) if v >= 8 else 0
+                lp[i, j] = int(255 * max(0.0, 1 - (i / w + j / h) / 1.45) ** 0.8)
+        o = max(2, round(2.2 * s))
+        moved = Image.new("L", (w, h), 0)
+        moved.paste(m, (o, o))
+        edge = ImageChops.subtract(m, moved).filter(ImageFilter.GaussianBlur(0.6))
+        edge = ImageChops.multiply(edge, lamp).point(lambda v: v * 175 // 255)
+        lum = ImageChops.lighter(ImageChops.multiply(body, m), edge)
+        out.alpha_composite(Image.merge("RGBA", [lum] * 3 + [m]), (x, y))
+    return out
+
+
+def night_fold(S, boxes, r, s, small=False):
+    """Over the dimmed figures: the split, a lip of light under it and the hinge pins turned down."""
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    for x, y, w, h in boxes:
+        mid = y + h // 2
+        t = 1 if small else 3
+        d.rectangle([x, mid - t // 2 - (0 if small else 1), x + w - 1, mid - t // 2 - (0 if small else 1) + t - 1], fill=(0, 0, 0, 130 if small else 255))
+        if small:
+            continue
+        for i in range(w):  # the lower leaf's lip, fading away from the lamp
+            v = int(96 * (1 - i / w) ** 1.3)
+            if v >= 14:
+                d.point((x + i, mid + 2), fill=(v, v, int(v * 0.94), 255))
+    if not small:  # pins: the lit ones, lamp turned down
+        pins = fold(S, boxes, r, s)
+        keep = Image.new("L", (S, S), 0)
+        kd = ImageDraw.Draw(keep)
+        for x, y, w, h in boxes:
+            mid, ph = y + h // 2, max(8.0, h * 0.13)
+            for px_ in (x - 1.2 * s, x + w + 1.2 * s):
+                kd.rectangle([px_ - 3 * s, mid - ph / 2 - 1, px_ + 3 * s, mid + ph / 2 + 1], fill=255)
+        pins = lights_down(pins, level=0.45, black=0.15)
+        pins.putalpha(ImageChops.multiply(pins.getchannel("A"), keep))
+        out.alpha_composite(pins)
+    return out
+
+
 def glyphs(name, chars, cell_w, cell_h, px, wght, colour, to, stroke=None, pad_shadow=True):
     """Fixed-cell bitmap font: every glyph centred in a cell the size of its flap."""
     k = 3
@@ -285,11 +342,18 @@ def build(S):
             "dfold": fold(S, date, rd, s * 0.6, small=True), "axles": axles(S, flaps, s), "leaf": falling_leaf(S, fw, fh, pitch)}
 
     di, dx = glyphs("sfd", "0123456789", pitch, fh, 126 * s, 700, "#fbf4e4", "#e4dac4")
-    ai, ax = glyphs("sfa", "0123456789", pitch, fh, 126 * s, 500, "#a9a498", None, stroke=2.2 * s)
+    ai, ax = glyphs("sfa", "0123456789", pitch, fh, 126 * s, 700, "#cdc5b1", "#b9b19e")
     wi, wx = glyphs("sfw", "ABDEFHIMNORSTUWadehinortu ", {c: round(font("SpaceGrotesk", 24 * s, wght=600).getlength(c.upper())) + round(2 * s) for c in "ABDEFHIMNORSTUWadehinortu "},
                     date[0][3], 24 * s, 600, "#f3ead6", "#ded4bf")
     ni, nx = glyphs("sfn", "0123456789", round(16 * s), date[0][3], 24 * s, 600, "#f3ead6", "#ded4bf")
-    for d_ in (di, ai, wi, ni):
+    awi, awx = glyphs("sfx", "ABDEFHIMNORSTUWadehinortu ", {c: round(font("SpaceGrotesk", 24 * s, wght=600).getlength(c.upper())) + round(2 * s) for c in "ABDEFHIMNORSTUWadehinortu "},
+                      date[0][3], 24 * s, 600, "#a8a192", "#969082")
+    ani, anx = glyphs("sfy", "0123456789", round(16 * s), date[0][3], 24 * s, 600, "#a8a192", "#969082")
+    imgs["nflaps"] = night_flaps(S, flaps + date, r, s)
+    imgs["nfold"] = night_fold(S, flaps, r, s)
+    imgs["nfold"].alpha_composite(night_fold(S, date, rd, s, small=True))
+    imgs["naxles"] = lights_down(imgs["axles"], level=0.42, black=0.16)
+    for d_ in (di, ai, wi, ni, awi, ani):
         imgs.update(d_)
 
     def date_text(box, expr, fam):
@@ -318,7 +382,10 @@ def build(S):
             date_text(date[0], "[DAY_OF_WEEK_S]", "sfw"), date_text(date[1], "[DAY]", "sfn"),
             full_image("fold", S), full_image("dfold", S), leaf, full_image("case", S),
         ], "active"),
-        group("ambient", S, [clock("hh", fy, "sfa"), clock("mm", my, "sfa")], "ambient"),
+        group("ambient", S, [
+            full_image("naxles", S), tinted("nflaps", 2), clock("hh", fy, "sfa"), clock("mm", my, "sfa"),
+            date_text(date[0], "[DAY_OF_WEEK_S]", "sfx"), date_text(date[1], "[DAY]", "sfy"), full_image("nfold", S),
+        ], "ambient"),
     ])
 
     # picker thumbnail
@@ -345,5 +412,5 @@ def build(S):
         gx_ += i.width
     for k in ("fold", "dfold", "case"):
         prev.alpha_composite(imgs[k])
-    return {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([dx, ax, wx, nx]),
+    return {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([dx, ax, wx, nx, awx, anx]),
             "preview": circle_clip(prev).convert("RGB"), "configs": configs, "strings": strings}

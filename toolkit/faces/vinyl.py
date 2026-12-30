@@ -363,27 +363,43 @@ def hand_accent(S, L, w):
 
 # ---------------------------------------------------------------- always-on
 
-def ambient(S):
+def night_record(S, disc):
+    """The record in a dark room: only the two wings of the lamp's reflection survive, the same
+    grooves as lit, the upper left one stronger. They fade to black on every side."""
     c = S / 2
-    k = 4
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    for r, col, w in ((S * LABEL, (92, 92, 98, 255), 1.4), (S * RECORD, (52, 52, 58, 255), 1.0)):
-        d.ellipse([(c - r) * k, (c - r) * k, (c + r) * k, (c + r) * k], outline=col, width=round(w * k))
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.461, h * 30)
-        x1, y1 = polar(c, c, S * 0.488, h * 30)
-        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(140, 140, 146, 255), width=round((3.0 if h % 3 == 0 else 2.0) * k))
-    return down(im, S)
+    R, rl = S * RECORD, S * LABEL
+    a0 = math.atan2(-0.78, -0.62)
+
+    def f(x, y):
+        dx, dy = x - c, y - c
+        r = math.hypot(dx, dy)
+        cs = math.cos(math.atan2(dy, dx) - a0)
+        wing = abs(cs) ** 14 * (1.0 if cs > 0 else 0.7)
+        v = 148 * wing * smooth(rl - 4, rl + S * 0.09, r) * (1 - smooth(R - S * 0.11, R + 1, r))
+        return (v, v, v)
+    env = field(S, f, dither=1.0, seed=31).convert("RGB")
+    im = ImageChops.multiply(disc.convert("RGB"), env)
+    # a small floor off the smooth field: the far grooves go to true black
+    return im.point([max(0, round((v - 3) * 0.92)) for v in range(256)] * 3).convert("RGBA")
 
 
-def aod_hand(S, L, w):
-    c = S / 2
-    k = 4
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    ImageDraw.Draw(im).rounded_rectangle([(c - w / 2) * k, (c - L) * k, (c + w / 2) * k, (c + 6) * k], radius=w / 2 * k,
-                                         outline=(206, 206, 210, 255), width=round(1.5 * k))
-    return down(im, S)
+def label_veil(S):
+    """Black laid over the label: the lamp still reaches its upper left, the rest sinks into the dark."""
+    D = _box(S)
+    c = D / 2
+    R = S * LABEL
+    rnd = random.Random(33)
+    im = Image.new("RGBA", (D, D))
+    px = im.load()
+    for y in range(D):
+        for x in range(D):
+            dx, dy = x + 0.5 - c, y + 0.5 - c
+            if math.hypot(dx, dy) > R + 2:
+                continue
+            d = math.hypot(dx + 0.55 * R, dy + 0.62 * R) / R
+            keep = 0.035 + 0.215 * math.exp(-(d / 1.08) ** 2)
+            px[x, y] = (0, 0, 0, min(255, max(0, round(255 * (1 - keep) + rnd.uniform(-0.8, 0.8)))))
+    return im
 
 
 def build(S):
@@ -398,9 +414,12 @@ def build(S):
     imgs["minute_ac"] = hand_accent(S, ML, MW)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0, 165)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.8, 150)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = aod_hand(S, HL, HW)
-    imgs["minute_aod"] = aod_hand(S, ML, MW)
+    imgs["nrecord"] = night_record(S, imgs["record"])
+    imgs["nveil"] = label_veil(S)
+    # the same hands and spindle with the light turned down: white metal stays white metal, the keyline stays black
+    for key, res, k in (("hour_aod", "hour", 0.80), ("minute_aod", "minute", 0.82), ("ncap", "spindle", 0.66)):
+        im = imgs[res]
+        imgs[key] = Image.merge("RGBA", [ch.point([round(v * k) for v in range(256)]) for ch in im.split()[:3]] + [im.getchannel("A")])
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -426,6 +445,14 @@ def build(S):
                 size=round(19 * s), color="#ffffff", weight="SEMI_BOLD")
     date = date.replace('color="#ffffffff"', f'color="{cfg(3)}"')
 
+    # always-on label: the same three print layers, not turning, under the veil
+    still = f'<Group name="nlabel" x="{lx}" y="{lx}" width="{D}" height="{D}">{layers}{part_image("nveil", 0, 0, D, D)}</Group>'
+    night_date = date.replace(f'color="{cfg(3)}"', 'color="#ffcfc6b4"')
+    night_marks = full_image("marks", S).replace("<PartImage ", '<PartImage tintColor="#ff86867f" ', 1)
+
+    def night_accent(res, expr):
+        return accent(res, expr).replace('alpha="255"', 'alpha="190"', 1)
+
     configs, strings = theme_config(THEMES, label="Label")
     scene = "\n    ".join([
         group("active", S, [
@@ -447,7 +474,17 @@ def build(S):
             accent("minute_ac", min_expr),
             full_image("spindle", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            full_image("nrecord", S),
+            night_marks,
+            still,
+            night_date,
+            rotating("hour_aod", S, hour_expr),
+            night_accent("hour_ac", hour_expr),
+            rotating("minute_aod", S, min_expr),
+            night_accent("minute_ac", min_expr),
+            full_image("ncap", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

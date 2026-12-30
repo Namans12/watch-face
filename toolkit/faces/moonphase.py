@@ -5,8 +5,8 @@ at three, and a recessed round aperture at six showing the moon. The moon is a r
 modulo the 29.53-day mean month), so it stays within about a day of the real moon through 2099."""
 from faces.lib import *
 from faces.lib import _col
-from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track, ambient_ticks,
-                             outline_hand, tinted, mul, shadow_part, shadow_second, second_hand)
+from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track,
+                             tinted, mul, shadow_part, shadow_second, second_hand, night_hand)
 
 NAME = "Moonphase"
 CLOCK = "ANALOG"
@@ -334,6 +334,53 @@ def dauphine(S, L, w, tail, shoulder=0.2):
     return down(img, S), [seg]
 
 
+# ------------------------------------------------------------------------------------- always-on
+
+def night_sky(S):
+    """A breath of the dial by night (greyscale, tinted live with the dial colour): a soft glow round the moon
+    and a weaker, slanting band above the hands, falling to true black."""
+    c = S / 2
+    wx, wy = win_centre(S)
+    rnd = random.Random(12)
+
+    def f(x, y):
+        near = 215 * math.exp(-(((x - wx) ** 2 + (y - wy) ** 2) / 62.0 ** 2) ** 1.5)
+        u, v = (x - 0.86 * c) + (y - 0.80 * c), (x - 0.86 * c) - (y - 0.80 * c)  # a slanting river of sky
+        far = 108 * math.exp(-(u / (0.82 * c)) ** 2 - (v / (0.42 * c)) ** 2)
+        g = max(near, far) + (rnd.random() - 0.5) * 7
+        g = max(0.0, g - 42) * 1.4
+        return (g, g, g)
+    return field(S, f, dither=0.0)
+
+
+def night_stars(S):
+    """A few of the stars: small warm and cool points, two of them four-point sparkles."""
+    c = S / 2
+    im, d = canvas(S)
+
+    def dot(x, y, r, col):
+        d.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=col)
+    for i, (fx, fy) in enumerate(((-0.62, -0.30), (-0.34, -0.55), (0.28, -0.62), (0.58, -0.22), (-0.50, 0.34), (0.55, 0.30),
+                                  (-0.22, -0.24), (0.20, -0.36), (-0.72, 0.12), (0.34, 0.66), (-0.36, 0.68), (0.66, -0.46))):
+        dot(c + fx * c, c + fy * c, 1.3 if i % 3 else 1.6, (150, 146, 136, 255) if i % 2 else (124, 140, 176, 255))
+    for fx, fy in ((-0.46, -0.36), (0.44, 0.19)):
+        x, y = c + fx * c, c + fy * c
+        for x0, y0, x1, y1 in ((x - 6, y, x + 6, y), (x, y - 6, x, y + 6)):
+            d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(160, 154, 140, 255), width=SS)
+        dot(x, y, 1.6, (214, 208, 192, 255))
+    return down(im, S)
+
+
+def night_window(S):
+    """The aperture by night: its own blue sky and stars round the moon."""
+    return lights_down(window_sky(S), level=0.85, black=0.02)
+
+
+def night_moon(sprite):
+    """The same lit sphere, a step under the hands; the unlit side stays a faint earthshine."""
+    return lights_down(sprite, level=0.94, black=0.01, sat=1.0)
+
+
 def preview_img(S, imgs, theme, hh=10, mm=8, ss=32):
     out = mul(imgs["sky"], hexrgb(theme[1][0]))
     out.alpha_composite(imgs["stars"])
@@ -374,14 +421,17 @@ def build(S):
     imgs["minute_sh"] = silhouette_shadow(minute, 2.2, 130)
     imgs_for_preview.update({k: imgs[k] for k in ("hour", "minute", "hour_sh", "minute_sh")})
 
-    # ambient: hairline ticks, outlined hands, the aperture ring
-    ai = ambient_ticks(S, S * 0.415, S * 0.455, col=(120, 108, 84), skip=(3,))
-    im, d = canvas(S)
-    d.ellipse([(wx - WIN_R) * SS, (wy - WIN_R) * SS, (wx + WIN_R) * SS, (wy + WIN_R) * SS], outline=(104, 94, 70, 255), width=int(1.3 * SS))
-    ai.alpha_composite(down(im, S))
-    imgs["aod"] = ai
-    imgs["hour_aod"] = outline_hand(S, hsegs, col=(138, 124, 92))
-    imgs["minute_aod"] = outline_hand(S, msegs, col=(138, 124, 92))
+    # always-on: the same dial with the lights down: the real moon glowing in its gold ring, a breath of sky,
+    # the gold indices and solid gold hands
+    imgs["aod_sky"], imgs["aod_stars"] = night_sky(S), night_stars(S)
+    imgs["aod_wsky"] = night_window(S)
+    imgs["aod_wring"] = lights_down(imgs["wover"], level=0.86, black=0.2)
+    imgs["aod_indices"] = lights_down(imgs["indices"], level=0.84, black=0.12)
+    imgs["hour_aod"] = night_hand(hour, lo=82, hi=222)
+    imgs["minute_aod"] = night_hand(minute, lo=82, hi=222)
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
+    for day, sp in sprites.items():
+        imgs[f"moon_dim_{day}"] = night_moon(sp)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -392,6 +442,8 @@ def build(S):
                         inner=f'<Transform target="alpha" value="{xml_escape(phase_alpha(i))}"/>')
              for i in range(PHASES)]
     sec_len, sec_tail = S * 0.452, S * 0.105
+    dim_moons = [m_.replace(f'"moon_{i}"', f'"moon_dim_{i}"') for i, m_ in enumerate(moons)]
+    dim_date = text(dbx - DATE_BOX[1] / 2, dby - DATE_BOX[2] / 2, DATE_BOX[1], DATE_BOX[2], "%s", ["[DAY]"], size=20, color="#96815a", weight="MEDIUM")
     scene = "\n    ".join([
         group("active", S, [
             tinted(full_image("sky", S), 0),
@@ -411,6 +463,16 @@ def build(S):
             second_hand(S, sec_len, sec_tail, "#e6c273", width=1.1, cw=(S * 0.0085, S * 0.075)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_sky", S), 0),
+            full_image("aod_stars", S),
+            full_image("aod_wsky", S),
+        ] + dim_moons + [
+            full_image("aod_wring", S),
+            full_image("aod_indices", S),
+            dim_date,
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": preview_img(S, imgs_for_preview, THEMES[0]), "configs": configs, "strings": strings}

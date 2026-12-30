@@ -3,9 +3,9 @@ antique-gold numerals (a bevelled gold rim around a deep emerald glass fill, lik
 the day / date / month in gold capitals beneath it and battery and heart rate with small icons.
 Live: time, date, battery %, heart rate; the glowing mint arcs on the outer band are battery
 (left) and steps toward the goal (right). A slow soft shimmer drifts across the glass.
-Ambient: a dim outline of the tracery and dim gold outlined digits."""
+Ambient: the same window by moonlight, dim behind the time, under solid gold numerals, with the date."""
 from faces.lib import *
-from faces.rosewindow import (bake_track, dial_plain, gems_overlay, lit_arc, ring_geom, sheen, tracery_aod,
+from faces.rosewindow import (bake_track, dial_plain, gems_overlay, lit_arc, night_part, night_window, sheen,
                               _metal)
 
 NAME = "Rose Window Digital"
@@ -96,8 +96,9 @@ def engraved_font(name, px, chars="0123456789:", xs=0.84, k=3, rim=3.0):
     return imgs, xml, h, t // k, b // k
 
 
-def outline_digits(name, px, chars="0123456789:", xs=0.86, k=3):
-    """Ambient digits: a dim hairline gold outline."""
+def gold_digits(name, px, chars="0123456789:", xs=0.84, k=3):
+    """Ambient digits: the same shapes, size and advances as engraved_font, filled with solid antique gold
+    lit from the upper left. Returns (images, xml, glyph height, digit_top, digit_bottom)."""
     fnt = font("Fraunces", px * k, wght=760, opsz=30, soft=0)
     asc, desc = fnt.getmetrics()
     h = int(math.ceil((asc + desc) / k))
@@ -119,15 +120,37 @@ def outline_digits(name, px, chars="0123456789:", xs=0.86, k=3):
             ImageDraw.Draw(raw).text((4, 0), ch, font=fnt, fill=255)
             raw = raw.resize((max(1, int(raw.width * xs)), H), Image.LANCZOS)
             m.paste(raw, ((W - raw.width) // 2, 0))
-        edge = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(2 * int(0.8 * k) + 1)))
+        fill = vgrad(W, H, t, b, "#e8d296", "#b39a5c").convert("RGBA")
+        fill = Image.blend(fill, _metal(m, k, base=0.72, sigma=0.8).convert("RGBA"), 0.35)
         out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        out.paste((150, 126, 74, 255), (0, 0), edge)
+        out.paste((0, 0, 0, 255), (0, 0), m.filter(ImageFilter.MaxFilter(2 * k + 1)).filter(ImageFilter.GaussianBlur(2.0 * k)))
+        out.paste(fill, (0, 0), m)
         out = out.convert("RGBa").resize((adv, h), Image.LANCZOS).convert("RGBA")
         key = f"{name}_{ord(ch):x}"
         imgs[key] = out
         rows.append(f'<Character name="{xml_escape(ch)}" resource="{key}" width="{adv}" height="{h}"/>')
     xml = f'<BitmapFont name="{name}">\n      ' + "\n      ".join(rows) + "\n    </BitmapFont>"
     return imgs, xml, h, t // k, b // k
+
+
+def night_dial(S, time_cy, date_cy, spark_x):
+    """The moonlit window with its centre shaded so the numerals stay the brightest thing."""
+    win = night_window(S)
+    shade = Image.new("L", (S, S), 255)
+    d = ImageDraw.Draw(shade)
+    d.ellipse([S * 0.17, time_cy - S * 0.115, S * 0.83, time_cy + S * 0.115], fill=70)
+    d.ellipse([S * 0.24, date_cy - S * 0.055, S * 0.76, date_cy + S * 0.055], fill=60)
+    shade = shade.filter(ImageFilter.GaussianBlur(S * 0.04))
+    win = ImageChops.multiply(win, Image.merge("RGB", [shade] * 3))
+    lum = win.convert("L").point(lambda v: 0 if v < 9 else 255)
+    out = Image.composite(win, Image.new("RGB", (S, S)), lum).convert("RGBA")
+    k = 4
+    lay = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    for sx in (-spark_x, spark_x):
+        sparkle(d, (S / 2 + sx) * k, date_cy * k, S * 0.016 * k, (150, 136, 98, 255))
+    out.alpha_composite(lay.convert("RGBa").resize((S, S), Image.LANCZOS).convert("RGBA"))
+    return out
 
 
 # ---------------------------------------------------------------- small-caps lettering
@@ -317,14 +340,21 @@ def build(S):
     ipx = round(S * 0.047)
     ii, ix, isize, ict, icb = caps_font("rwi", ipx, wght=520)
     imgs.update(ii)
-    ai, ax, asize, at, ab = outline_digits("rwa", tpx)
+    ai, ax, asize, at, ab = gold_digits("rwa", tpx)
     imgs.update(ai)
+    for ch in "".join(sorted(set("".join(DAYS + MONTHS)))) + "0123456789 ":
+        imgs[f"rwn_{ord(ch):x}"] = night_part(imgs[f"rwd_{ord(ch):x}"], 0.66)
+    for ch in "".join(sorted(set("".join(DAYS + MONTHS).lower()))):
+        imgs[f"rwn_{ord(ch):x}"] = night_part(imgs[f"rwd_{ord(ch):x}"], 0.66)
 
     time_cy = c - S * 0.008
     ty = time_cy - (tt + tb) / 2
     tya = time_cy - (at + ab) / 2
+    nx = dx.replace('"rwd"', '"rwn"').replace('"rwd_', '"rwn_')
+    # only the glyphs the date uses have a night copy
+    nx = "\n".join(line for line in nx.split("\n") if "resource=" not in line or line.split('resource="')[1].split('"')[0] in imgs)
     date_cy = S * 0.634
-    row_cy = S * 0.832
+    row_cy = S * 0.755                       # clear of the bottom notification icon
     icon_h = round(S * 0.046)
     # sparkles just clear of the widest date the watch can show
     dadv = {ch: im.width for ch, im in ((ch, di[f"rwd_{ord(ch):x}"]) for ch in set("".join(DAYS + MONTHS) + "0123456789 "))}
@@ -339,10 +369,11 @@ def build(S):
     dial.alpha_composite(imgs.pop("furniture"))
     imgs["dial"] = dial.convert("RGB")
 
-    imgs["aod"] = tracery_aod(S, plain)
+    imgs["aod"] = night_dial(S, time_cy, date_cy, widest / 2 + S * 0.026)
 
     date = text(c - S * 0.3, date_cy - dsize / 2 + (dsize * 0.0), S * 0.6, dsize, "%s %s %s",
                 ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"], size=dsize, color="#ddd0aa", family="rwd", bitmap=True)
+    date_aod = date.replace('family="rwd"', 'family="rwn"')
     row = info_row(S, c, row_cy, (ict + icb) / 2, isize, icons, iadv)
     shimmer = "([MINUTE] * 60 + [SECOND]) * 0.3"
     scene = "\n    ".join([
@@ -358,6 +389,7 @@ def build(S):
         group("ambient", S, [
             full_image("aod", S),
             time_text("hh:mm", 0, tya, S, asize, "rwa", asize),
+            date_aod,
         ], "ambient"),
     ])
     prev = imgs["dial"].convert("RGBA")
@@ -367,4 +399,4 @@ def build(S):
     for g in glyphs:
         prev.alpha_composite(g, (round(x), round(ty)))
         x += g.width
-    return {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([tx, dx, ix, ax]), "preview": prev.convert("RGB")}
+    return {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([tx, dx, ix, ax, nx]), "preview": prev.convert("RGB")}

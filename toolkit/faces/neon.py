@@ -1,7 +1,8 @@
 """Neon: a bent-glass sign on an old painted brick wall at night. The time is four glass tubes with a
 white-hot core, coloured gas glow, electrode caps, lead wires and standoff clips; the date is a smaller
 tube sign under a crescent, the battery five short tubes. The light that falls on the wall breathes
-slowly. Always-on keeps thin outline tubes on black."""
+slowly. Always-on is the same sign turned low:
+solid tubes of coloured gas with a short glow, and a faint spill of colour on the nearest bricks."""
 import math
 
 from faces.lib import *
@@ -26,6 +27,7 @@ X0 = (438 - (4 * DW + 2 * GAP + 2 * 17 + 14)) // 2
 DIGIT_X = [X0, X0 + PITCH, X0 + 2 * DW + GAP + 48, X0 + 3 * DW + 2 * GAP + 48]
 COLON_X = X0 + 2 * DW + GAP + 24
 H12 = "[HOUR_1_12]"
+ONE_IN = 7                  # how far the "1" stands to the right in its cell
 H24 = "([IS_24_HOUR_MODE] ? [HOUR_0_23] : [HOUR_1_12])"
 
 
@@ -210,15 +212,26 @@ def tube(size, paths, width, s, halo=1.0, caps=True, clips=(), spread=1.0):
     return gas, glass
 
 
-def outline_tube(size, paths, width, s, colour):
+def night_tube(size, paths, width, s, level=1.0, halo=.26, edge=2.5):
+    """One tube turned low for always-on: solid glass full of coloured gas, a brighter thread down the middle and a
+    short glow. Greyscale in the alpha, to be tinted. `edge`: where the glow must have died inside the canvas."""
     W, H = round(size[0] * s), round(size[1] * s)
     k = K * s
-    a, b = Image.new("L", (W * K, H * K), 0), Image.new("L", (W * K, H * K), 0)
-    for p in paths:
-        q = [(x * k, y * k) for x, y in p]
-        stroke(a, q, width * k)
-        stroke(b, q, (width - 2.6) * k)
-    return tint(ImageChops.subtract(a, b).resize((W, H), Image.LANCZOS), colour)
+
+    def mask(wd):
+        m = Image.new("L", (W * K, H * K), 0)
+        for p in paths:
+            stroke(m, [(x * k, y * k) for x, y in p], wd * k)
+        return m.resize((W, H), Image.LANCZOS)
+
+    body = mask(width)
+    core = mask(width * .42).filter(ImageFilter.GaussianBlur(.8 * s))
+    gas = ImageChops.add(body.point(lambda v: v * 178 // 255), core.point(lambda v: v * 77 // 255))
+    glow = body.filter(ImageFilter.GaussianBlur(3.6 * s)).point(lambda v: int(v * halo * 2) if v * halo * 2 >= 16 else 0)
+    fade = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(fade).rounded_rectangle([edge * s, edge * s, W - edge * s, H - edge * s], radius=6 * s, fill=255)
+    glow = ImageChops.multiply(glow, fade.filter(ImageFilter.GaussianBlur(1.5 * s)))
+    return tint(ImageChops.screen(glow, gas).point(lambda v: int(v * level)), (255, 255, 255))
 
 
 # ---------------------------------------------------------------- the wall
@@ -336,7 +349,7 @@ DATE_CHARS = "".join(sorted(set("SunMonTueWedThuFriSatJanFebMarAprMayJunJulAugSe
 
 
 def letter_font(name, chars, cap, lw, adv_extra, tw, s):
-    """Bitmap fonts of little tubes: gas, glass and always-on outline. Lower case shares the capitals."""
+    """Bitmap fonts of little tubes: gas, glass and the always-on tube. Lower case shares the capitals."""
     pad = 9
     h = cap + 2 * pad
     imgs = {"g": {}, "c": {}, "a": {}}
@@ -364,7 +377,7 @@ def letter_font(name, chars, cap, lw, adv_extra, tw, s):
             if not placed:
                 im = Image.new("RGBA", (round(adv * s), round(h * s)), (0, 0, 0, 0))
             elif kind == "a":
-                im = outline_tube((cw, h), placed, tw + 1.2, s, (200, 200, 200))
+                im = night_tube((cw, h), placed, tw + .5, s, level=.74, halo=.16)
             else:
                 g, c = tube((cw, h), placed, tw, s, halo=.8, caps=False, spread=.42)
                 im = g if kind == "g" else c
@@ -401,14 +414,15 @@ def build(S):
     clip_at = {"0": [(0, .42)], "1": [(0, .72)], "2": [(0, .74)], "3": [(0, .3), (1, .75)], "4": [(0, .3), (1, .7)],
                "5": [(0, .72)], "6": [(0, .24)], "7": [(0, .72)], "8": [(0, .16), (0, .66)], "9": [(0, .76)]}
     for n, paths in DIGITS.items():
-        pl = place(paths, PAD, PAD, DW, DH, 13)
+        # a lone stroke sits in the middle of its cell, so that the time can be centred on what is seen
+        pl = place(paths, PAD + (ONE_IN if n == "1" else 0), PAD, DW, DH, 13)
         imgs[f"neon_g{n}"], imgs[f"neon_t{n}"] = tube((cw, ch), pl, 10.5, s, clips=clip_at[n])
-        imgs[f"neon_o{n}"] = outline_tube((cw, ch), pl, 9, s, (200, 200, 200))
+        imgs[f"neon_o{n}"] = night_tube((cw, ch), pl, 8.6, s, halo=.21, edge=8)
     # colon: two small rings
     colw, colh = 2 * PAD + 14, ch
     cpaths = [A(PAD + 7, PAD + DH * f, 6, 6, -50, 265, 24) for f in (.31, .69)]
     imgs["neon_gc"], imgs["neon_tc"] = tube((colw, colh), cpaths, 7.5, s, caps=False)
-    imgs["neon_oc"] = outline_tube((colw, colh), cpaths, 7, s, (200, 200, 200))
+    imgs["neon_oc"] = night_tube((colw, colh), cpaths, 6.5, s, halo=.21, edge=8)
 
     cv_w, cv_h = R(cw), R(ch)
     pos = [(R(x - PAD), R(TIME_Y - PAD)) for x in DIGIT_X]
@@ -472,9 +486,15 @@ def build(S):
         out.append(img(f"neon_{prefix}c", cpos[0], cpos[1], R(colw), R(colh), tintc))
         return out
 
+    # a "1" leaves its cell half empty: move the time by half of that when it leads or ends the row
+    half = R(ONE_IN / 2 + DW * .2 / 2)
+    lead = (f"([IS_24_HOUR_MODE] ? (floor([HOUR_0_23] / 10) == 1 ? {-half} : 0) : "
+            f"([HOUR_1_12] >= 10 ? {-half} : ([HOUR_1_12] < 2 ? {-half} : 0)))")
+    nudge = f"{lead} + ([MINUTE] % 10 == 1 ? {half} : 0)"
+
     def shifted(name, children):
         """Centres a three-figure time (12 h, before ten o'clock)."""
-        e = f"[IS_24_HOUR_MODE] ? 0 : ([HOUR_1_12] < 10 ? {-shift} : 0)"
+        e = f"([IS_24_HOUR_MODE] ? 0 : ([HOUR_1_12] < 10 ? {-shift} : 0)) + {nudge}"
         return (f'<Group name="{name}" x="0" y="0" width="{S}" height="{S}">'
                 f'<Transform target="x" value="{xml_escape(e)}"/>\n      ' + "\n      ".join(children) + "</Group>")
 
@@ -498,8 +518,16 @@ def build(S):
                                   date_text("g", gas2), *bat("neon_gb", gas2), bat_text("g", gas2)]) + "</Group>")
     active = [full_image("neon_wall", S), breath, shifted("glass", digits("t")), img("neon_tm", mx, my, mw, mw),
               date_text("c"), *[img("neon_ub", x, y, R(48), R(60), None) for x, y in bpos], *bat("neon_gb", gas2), *bat("neon_tb"), bat_text("c")]
-    imgs["neon_am"] = outline_tube((80, 80), mpaths, 6.5, s, (170, 170, 170))
-    ambient = [shifted("aod", digits("o", gas)), img("neon_am", mx, my, mw, mw, gas2), date_text("a", gas2)]
+    imgs["neon_am"] = night_tube((80, 80), mpaths, 6.5, s, level=.74, halo=.2, edge=4)
+    # what the dimmed sign still throws on the nearest bricks; the faintest of it is cut to true black
+    def low(blobs):
+        im = spill(tone, S, blobs)
+        im.putalpha(im.getchannel("A").point(lambda v: max(0, v - 21) * 5 // 4))
+        return im
+
+    imgs["neon_as"] = low([(219, 219, 196, 98, 74)])
+    imgs["neon_as2"] = low([(219, 70, 92, 66, 52)])
+    ambient = [img("neon_as", 0, 0, S, S, gas), img("neon_as2", 0, 0, S, S, gas2), shifted("aod", digits("o", gas)), img("neon_am", mx, my, mw, mw, gas2), date_text("a", gas2)]
     dfx = []
     for kind in "gto":
         rows = "\n      ".join(f'<Character name="{n}" resource="neon_{kind}{n}" width="{cv_w}" height="{cv_h}"/>' for n in range(10))
@@ -518,12 +546,13 @@ def build(S):
 
     put(mul(imgs["neon_spill"], main), 0, 0)
     put(mul(imgs["neon_spill2"], trim), 0, 0)
+    at = [(x - half, y) for x, y in pos]          # 10:08 leads with a "1"
     for p, n in enumerate("1008"):
-        put(mul(imgs[f"neon_g{n}"], main), *pos[p])
-    put(mul(imgs["neon_gc"], main), *cpos)
+        put(mul(imgs[f"neon_g{n}"], main), *at[p])
+    put(mul(imgs["neon_gc"], main), cpos[0] - half, cpos[1])
     for p, n in enumerate("1008"):
-        put(imgs[f"neon_t{n}"], *pos[p])
-    put(imgs["neon_tc"], *cpos)
+        put(imgs[f"neon_t{n}"], *at[p])
+    put(imgs["neon_tc"], cpos[0] - half, cpos[1])
     put(mul(imgs["neon_gm"], trim), mx, my)
     put(imgs["neon_tm"], mx, my)
 

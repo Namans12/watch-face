@@ -58,11 +58,19 @@ bottom zone y above 380 and x 175 to 263. Readings still end above 0.80 x S.
 | Keep it calm: time, that one part, and the date if the face has one. Leave out secondary values, tiny labels and seconds. | |
 | Aim for 6 to 12% of pixels lit. Google's limit is 15%, measured across the whole day. | Wear OS app quality, WO-P7. |
 
-What worked in the first refining round:
+What worked in the refining rounds:
 - Digital watch with running seconds: give the seconds their own small panel. Then the time can sit on the centre line and does not move when the screen wakes.
 - Bezels: keep only the soft light on the upper-left edges of the real artwork and let the rest fall to black. A line of constant width reads as a sketch.
 - Patterned dials (stained glass, engine turning): light a few symmetrical parts, brightest near the centre, true black between them.
 - Hands: solid, in their own metal, clearly brighter than the art. `night_hand()` in `guilloche.py` turns a lit hand into its dimmed version.
+- A glow must reach black without a step. Cutting every value below a threshold to zero leaves a visible outline, so the glow looks like a disc, a band or a slice.
+  Subtract a small floor from the smooth picture instead, dither lightly, and keep neighbouring pixels within 3 levels. Fade scenery sideways over 60 px or more.
+- Dim small parts (markers, screws, stone chips, stitches) as whole objects. A brightness threshold breaks them into fragments.
+- Hide customisable dials completely. Empty dials drawn as grey discs look like small moons.
+- Leaving a value out can make the view lopsided. If the battery next to the date goes, centre the date.
+- Keep every reading in one fixed place. A date that hops out of the way of a hand looks like a fault.
+- What cannot show on black (a shadow, dark hands) becomes a pale version of the same shape.
+- Scene faces work best as the same place at night: lit windows, a campfire, moonlit dunes, a dark pond with the same fish.
 - Faint sheens (brightness 1 to 24 of 255) are not counted by `check_layout.py`, but a strict reading of Google's 15% counts every pixel that is not black.
   Keep them small, and set anything below about 8 to pure black. This matters for a Play Store release.
 
@@ -201,6 +209,8 @@ Of 141 faces: 3 kept as they are, 100 to refine, 38 dropped. The owner gave no r
   of their own. Shared helper files in a common folder have been overwritten before.
 - The main agent registers the faces afterwards, reruns every check itself and **looks at every picture**. Agents' reports were
   honest, but close to half the first versions still needed a round back for how it looked.
+- Look at before and after side by side, lit and always-on, at the size of the watch. That picture finds faults no number shows: cut edges, broken markers,
+  a lopsided date, a value lying across a busy part of the artwork.
 - Send back one or two precise points ("tails look like bent legs"), and say what must not change.
 - If a usage limit stops agents, resume the same ones. They keep their work. Ask them to save early.
 

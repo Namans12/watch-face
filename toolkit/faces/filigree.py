@@ -5,7 +5,7 @@ markers, skeleton sword hands and a lozenge-tipped seconds hand. The filigree is
 twelve times round the centre; its lume nodes breathe slowly. The middle stays empty but for the date.
 Bronze and mint, steel and ice, or rose gold and amber."""
 from faces.lib import *
-from faces.guilloche import silhouette_shadow, tinted, shadow_part
+from faces.guilloche import silhouette_shadow, tinted, shadow_part, night_hand
 
 NAME = "Filigree"
 CLOCK = "ANALOG"
@@ -242,7 +242,7 @@ def filigree(S):
         return [polar(S / 2, S / 2, r0 + dr * s, a0 + math.degrees(u * s / r0)) for u, dr in pts]
 
     # the woven strands: two bronze and two lume sine waves crossing at every node
-    for d, amp, w in ((md, 10.5, 1.35), (md, -10.5, 1.35), (ld, 5.0, 1.45), (ld, -5.0, 1.45)):
+    for d, amp, w in ((md, 10.5, 1.45), (md, -10.5, 1.45), (ld, 5.0, 1.65), (ld, -5.0, 1.65)):
         pts = [polar(S / 2, S / 2, r0 + amp * s * math.sin(math.pi * (a / 4 - 15) / 30), a / 4) for a in range(1441)]
         d.line(_k(pts), fill=255, width=round(w * s * K), joint="curve")
 
@@ -254,11 +254,10 @@ def filigree(S):
             long_is_lume = (side < 0) == (i % 2 == 0)
             a_, b_ = (ld, md) if long_is_lume else (md, ld)
             # sweeping outer tendril and the twig it throws off
-            wire(a_, L(_bez((0, 0), (7.5, 11), (16, 11), (24.5, 22.5))), 1.45)
-            wire(b_, L(_bez((12.6, 10.6), (16, 13), (17.5, 17), (17.8, 23))), 1.15)
+            wire(a_, L(_bez((0, 0), (7.5, 11), (16, 11), (24.5, 22.5))), 1.65)
+            wire(b_, L(_bez((12.6, 10.6), (16, 13), (17.5, 17), (17.8, 23))), 1.25)
             # inner fork with a detached dash above it
-            wire(ld, L(_bez((0, 0), (4.6, 4), (7.2, 9), (7.8, 16))), 1.35)
-            wire(md, L([(8.3, 19.5), (9.2, 26.0)]), 1.7)
+            wire(ld, L(_bez((0, 0), (4.6, 4), (7.2, 9), (7.8, 16))), 1.5)
         dot_lume = i % 2 == 1
         stem = local(a0, [(0, 0), (0, -10)])
         wire(ld if dot_lume else md, stem, 1.2)
@@ -276,7 +275,7 @@ def filigree(S):
     metal, lume, node = (down(m, S) for m in (metal, lume, node))
     # thin wire has a bright upper-left side and a dim lower-right side
     hi = ImageChops.subtract(metal, ImageChops.offset(metal, 1, 1))
-    mimg = Image.new("RGBA", (S, S), (170, 170, 170, 0))
+    mimg = Image.new("RGBA", (S, S), (156, 156, 156, 0))
     mimg.paste((236, 236, 236, 0), (0, 0), hi)
     mimg.putalpha(metal)
     halo = lume.filter(ImageFilter.GaussianBlur(2.2 * s)).point(lambda v: min(255, int(v * 0.9)))
@@ -509,38 +508,72 @@ def groove(S):
     return im.resize((S, S), Image.LANCZOS)
 
 
-def ambient(S):
-    """Dim outlines of the markers, a hair ring of node dots (white-grey, not tinted)."""
-    s = S / 438
-    R1 = MARK_OUT * S / 2
-    im = Image.new("RGBA", (S * K, S * K), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    for h in range(12):
-        a = h * 30
-        if h == 0:
-            shapes = [[(-11, 0), (-3, 0), (-3, -40)], [(11, 0), (3, 0), (3, -40)]]
-        elif h % 3 == 0:
-            shapes = [[(-6, 0), (6, 0), (4, -37), (0, -42), (-4, -37)]]
-        else:
-            shapes = [[(-3.5, 0), (3.5, 0), (3, -28), (0, -32), (-3, -28)]]
-        for sh in shapes:
-            pts = _k([_rot(S, a, u * s, R1 + v * s) for u, v in sh])
-            d.line(pts + pts[:2], fill=(134, 122, 100, 255), width=round(1.2 * s * K), joint="curve")
-        x, y = polar(S / 2, S / 2, NODE_R * S / 2 - 13 * s, a + 15)
-        d.ellipse(_E(x, y, 1.7 * s), fill=(70, 128, 100, 255))
-    return down(im, S)
+def _faded(alpha, gain, weight):
+    """Alpha mask scaled by `gain` and by a weight mask; what would be nearly black is switched off."""
+    a = ImageChops.multiply(alpha.point(lambda v: min(255, int(v * gain))), weight)
+    return a.point(lambda v: v if v >= 12 else 0)
 
 
-def outline(S, L, w, tail, col):
+def _polar_weight(S, fn):
+    """L mask from fn(radius in 438 px, dial angle in degrees)."""
+    c, s = S / 2, S / 438
+    m = Image.new("L", (S, S))
+    m.putdata([int(255 * max(0.0, min(1.0, fn(math.hypot(x + 0.5 - c, y + 0.5 - c) / s,
+                                              math.degrees(math.atan2(x + 0.5 - c, c - y - 0.5)) % 360))))
+               for y in range(S) for x in range(S)])
+    return m
+
+
+def night_wire(S, mimg, limg, nimg):
+    """Always-on wirework: the lit wire softly glowing, brightest at the crossings and fading outwards,
+    with a light point on every node. Returns (metal wire, lume wire, light points)."""
     s = S / 438
-    c = S / 2
-    im = Image.new("RGBA", (S * K, S * K), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    hw = w / 2
-    pts = [(0, L), (hw, L - w * 0.85), (hw * 0.8, 9), (-hw * 0.8, 9), (-hw, L - w * 0.85)]
-    P = _k([(c + u * s, c - r * s) for u, r in pts])
-    d.line(P + P[:2], fill=col + (255,), width=round(1.4 * s * K), joint="curve")
-    return down(im, S)
+    r0 = NODE_R * 219
+    fade = _polar_weight(S, lambda r, a: 1.0 - max(0.0, r - r0 + 6) / 30)
+    lume = limg.getchannel("A")
+    core = _faded(lume.point(lambda v: int(228 * min(1.0, v / 228) ** 1.3)), 0.70, fade)
+    halo = _faded(lume.filter(ImageFilter.GaussianBlur(3.2 * s)), 0.20, fade)
+    wire_l = _white(ImageChops.lighter(core, halo))
+    wire_m = mimg.copy()
+    wire_m.putalpha(_faded(mimg.getchannel("A"), 0.34, fade))
+    pts = Image.new("L", (S * K, S * K), 0)
+    d = ImageDraw.Draw(pts)
+    for i in range(12):
+        x, y = polar(S / 2, S / 2, r0 * s, 15 + 30 * i)
+        d.ellipse(_E(x, y, 2.4 * s), fill=255)
+    pts = down(pts, S)
+    glow_ = ImageChops.lighter(pts, pts.filter(ImageFilter.GaussianBlur(2.8 * s)).point(lambda v: min(255, v * 3) * 125 // 255))
+    lamps = nimg.getchannel("A").point(lambda v: v * 110 // 255)
+    nodes = _white(ImageChops.lighter(glow_, lamps).point(lambda v: v if v >= 12 else 0))
+    return wire_m, wire_l, nodes
+
+
+def _filled(metal, lume, v):
+    """The lume plot filled with the hand's or marker's own metal: one solid bronze piece."""
+    out = metal.copy()
+    out.paste((v, v, v, 255), (0, 0), lume.getchannel("A"))
+    return out
+
+
+def night_marks(S, mk_m, mk_l):
+    """Solid bronze batons: the body of each marker lit, its sloped bevel only just showing, lit from the upper left."""
+    bevel = night_hand(mk_m, lo=13, hi=40, halo=0)
+    plot = mk_l.getchannel("A")
+    ridge = ImageChops.subtract(plot, ImageChops.offset(plot, 1, 1))
+    bevel.paste((150, 150, 150, 255), (0, 0), plot)
+    bevel.paste((232, 232, 232, 255), (0, 0), ridge)
+    shade = _polar_weight(S, lambda r, a: 0.86 + 0.14 * math.cos(math.radians(a - 320)))
+    return Image.merge("RGBA", [ImageChops.multiply(ch, shade) for ch in bevel.split()[:3]] + [bevel.getchannel("A")])
+
+
+def night_rim(S, rim):
+    """A hint of the knurled bronze rim where the light falls, upper left, fading to black."""
+    def w(r, a):
+        d = abs((a - 316 + 180) % 360 - 180)
+        return max(0.0, 1 - (d / 42) ** 2) * max(0.0, min(1.0, (r - 209) / 7))
+    out = rim.point([v * 66 // 100 for v in range(256)] * 3 + list(range(256)))
+    out.putalpha(ImageChops.multiply(rim.getchannel("A"), _polar_weight(S, w)).point(lambda v: v if v >= 12 else 0))
+    return out
 
 
 # ---------------------------------------------------------------- scene
@@ -561,7 +594,7 @@ def build(S):
         m, l = sword(S, **spec_)
         imgs[f"{key}_m"], imgs[f"{key}_l"] = m, l
         imgs[f"{key}_sh"] = silhouette_shadow(m, 2.6 * s, 165)
-        imgs[f"{key}_aod"] = outline(S, spec_["L"], spec_["w"], spec_["tail"], (196, 184, 158))
+        imgs[f"{key}_aod"] = night_hand(_filled(m, l, 225), lo=100, hi=240, halo=190)
     sm, sl = second(S)
     imgs["sec_m"], imgs["sec_l"] = sm, sl
     both = sm.copy()
@@ -571,7 +604,11 @@ def build(S):
     imgs["hub2"] = hub(S, 10.5, (206, 232))
     imgs["pin"] = pin(S)
     imgs["hub_sh"] = silhouette_shadow(imgs["hub"], 2.4 * s, 150)
-    imgs["aod"] = ambient(S)
+    imgs["aod_m"], imgs["aod_l"], imgs["aod_n"] = night_wire(S, wire_m, wire_l, nodes)
+    imgs["aod_mk"] = night_marks(S, mk_m, mk_l)
+    imgs["aod_rim"] = night_rim(S, imgs["bezel"])
+    for key, src in (("aod_hub", "hub"), ("aod_hub2", "hub2")):
+        imgs[key] = night_hand(imgs[src], lo=80, hi=190, halo=0)
 
     METAL, LUME, PALE, HALO1, HALO2, TRACK, CORE = range(7)
 
@@ -602,9 +639,9 @@ def build(S):
         return tinted(full_image(res, S, f'<Transform target="alpha" value="{xml_escape(expr)}"/>'), LUME)
 
     date = text(c - 60 * s, c + 66 * s, 120 * s, 30 * s, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"],
-                size=round(19 * s), color="#000000", weight="MEDIUM")
+                size=round(20 * s), color="#000000", weight="MEDIUM")
     live_date = date.replace('color="#ff000000"', f'color="{cfg(PALE)}"')
-    dim_date = date.replace('color="#ff000000"', 'color="#ff8f8672"')
+    dim_date = date.replace('color="#ff000000"', 'color="#ffa89c84"')
 
     def hand(key, expr, dx, dy):
         return (shadow_part(f"{key}_sh", S, expr, round(dx * s), round(dy * s))
@@ -647,7 +684,18 @@ def build(S):
             tinted(full_image("hub2", S), METAL),
             full_image("pin", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), dim_date, hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_rim", S), METAL),
+            tinted(full_image("aod_m", S), METAL),
+            tinted(full_image("aod_l", S), LUME),
+            tinted(full_image("aod_n", S), LUME),
+            tinted(full_image("aod_mk", S), METAL),
+            dim_date,
+            tinted(rotating("hour_aod", S, hour_expr), METAL),
+            tinted(rotating("minute_aod", S, min_expr), METAL),
+            tinted(full_image("aod_hub", S), METAL),
+            tinted(full_image("aod_hub2", S), METAL),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

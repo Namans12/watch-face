@@ -2,7 +2,8 @@
 as raised, inked wooden numerals (hours over minutes), framed by brass rule and wooden furniture.
 Lead sorts spell the day and date; ten small ornaments show the battery; a brass slide creeps along a
 pica rule once a minute to mark the seconds. Inks: vermilion, Prussian blue, black. Before ten o'clock
-(12 h mode) the spare hour block carries a printer's flower. Always-on keeps outline numerals on black."""
+(12 h mode) the spare hour block carries a printer's flower. Always-on is the same
+forme by lamplight: solid inked figures, a trace of end grain and the lit upper-left arrises."""
 from PIL import ImageOps
 
 from faces.lib import *
@@ -11,9 +12,10 @@ NAME = "Letterpress"
 CLOCK = "DIGITAL"
 
 THEMES = [
-    ("Vermilion", ["#c9361c"]),
-    ("Prussian blue", ["#1d4676"]),
-    ("Black ink", ["#2a2522"]),
+    # (ink by day, the same ink as it reads on always-on: black ink would vanish there)
+    ("Vermilion", ["#c9361c", "#ff5634"]),
+    ("Prussian blue", ["#1d4676", "#5a9ce8"]),
+    ("Black ink", ["#2a2522", "#d0c3b4"]),
 ]
 H24 = "([IS_24_HOUR_MODE] ? [HOUR_0_23] : [HOUR_1_12])"
 K = 3
@@ -22,8 +24,8 @@ K = 3
 def _layout(S):
     s = S / 438
     bw, g = round(114 * s), round(4 * s)
-    x0 = round(S / 2 - bw - g / 2)
-    y0 = round(90 * s)
+    x0 = round(S / 2 - bw - g / 2 + 3 * s)  # the inked top faces, not the block sides, sit on the centre
+    y0 = round(98 * s)
     return bw, g, [(x0 + i * (bw + g), y0 + j * (bw + g)) for j in range(2) for i in range(2)]
 
 
@@ -83,12 +85,12 @@ def bed(S):
     base = ImageOps.colorize(ImageChops.add(_noise(S, S, 9 * s, 9 * s, 3), _noise(S, S, 2, 2, 4), 2), (14, 12, 11), (38, 33, 29)).convert("RGBA")
     # furniture: separate strips of reused walnut and beech
     pieces = [
-        (R(8, 84, 52, 328), True, 0), (R(56, 84, 90, 244), True, 1), (R(56, 248, 90, 328), True, 2),
-        (R(386, 84, 430, 328), True, 3), (R(348, 84, 364, 328), True, 4),
-        (R(40, 46, 126, 79), False, 5), (R(312, 46, 398, 79), False, 6),
-        (R(96, 8, 342, 34), False, 7),
-        (R(30, 334, 110, 370), False, 8), (R(328, 334, 408, 370), False, 9),
-        (R(72, 376, 366, 420), False, 10),
+        (R(8, 92, 52, 336), True, 0), (R(386, 92, 430, 336), True, 3),
+        (R(74, 92, 92, 336), True, 1), (R(350, 92, 368, 336), True, 4),
+        (R(40, 49, 126, 84), False, 5), (R(312, 49, 398, 84), False, 6),
+        (R(40, 341, 108, 374), False, 8), (R(330, 341, 398, 374), False, 9),
+        (R(96, 12, 342, 40), False, 7),
+        (R(72, 382, 366, 424), False, 10),
     ]
     for box, vert, i in pieces:
         tone = ((52, 30, 15), (134, 88, 48)) if i % 3 else ((62, 38, 19), (154, 106, 60))
@@ -97,9 +99,9 @@ def bed(S):
     k = 4
     lay, d = canvas(S, k)
 
-    # quoins: two steel locking wedges on the right, each with its key socket
-    for y0, y1 in ((94, 204), (210, 320)):
-        box = R(367, y0, 382, y1)
+    # quoins: two steel locking wedges on each side, each with its key socket
+    for qx, y0, y1 in ((56, 98, 212), (56, 218, 332), (369, 98, 212), (369, 218, 332)):
+        box = R(qx, y0, qx + 15, y1)
         steel = Image.new("RGB", (box[2] - box[0], 1))
         for i in range(steel.width):
             steel.putpixel((i, 0), tuple(int(v) for v in ramp(
@@ -111,7 +113,7 @@ def bed(S):
         lay, d = canvas(S, k)
 
         def disc(y, r, col):
-            d.ellipse([(374.5 - r) * k * s, (y - r) * k * s, (374.5 + r) * k * s, (y + r) * k * s], fill=col)
+            d.ellipse([(qx + 7.5 - r) * k * s, (y - r) * k * s, (qx + 7.5 + r) * k * s, (y + r) * k * s], fill=col)
         disc(mid + 0.8, 5, (214, 216, 222, 255))
         disc(mid, 4.6, (26, 26, 30, 255))
         disc(mid, 1.8, (110, 112, 120, 255))
@@ -335,9 +337,60 @@ def relief(mask_k, w, s, seed):
     return ink, out
 
 
-def outline(mask_k, w, s):
-    big = ImageChops.subtract(mask_k, mask_k.filter(ImageFilter.MinFilter(int(2.6 * s * K) | 1)))
-    return tint(big.resize((w, w), Image.LANCZOS), (176, 162, 140))
+def _dim(im, f):
+    r, g, b, a = im.split()
+    return Image.merge("RGBA", [c.point(lambda v: int(v * f)) for c in (r, g, b)] + [a])
+
+
+def _fall(w, h, lo):
+    """Lamp light from the upper left: 255 there, `lo` at the far corner."""
+    m = Image.new("L", (32, 32))
+    m.putdata([round(255 - (255 - lo) * min(1.0, (x + y) / 56)) for y in range(32) for x in range(32)])
+    return m.resize((w, h), Image.BILINEAR)
+
+
+def night_block(art, s):
+    """A type block by lamplight: only the dark growth rings' pale shoulders and the grain survive,
+    warm and very faint, and the arrises facing the lamp catch the light."""
+    w = art.width
+    lum = art.convert("L")
+    # the growth rings are dark bands about 6 px apart: a band-pass keeps them and drops the pores
+    hp = ImageChops.subtract(lum.filter(ImageFilter.GaussianBlur(5 * s)), lum.filter(ImageFilter.GaussianBlur(1.1 * s)))
+    grain = hp.point(lambda v: 0 if v < 2 else min(30, 6 + v * 2))
+    a = art.getchannel("A")
+    top = Image.new("L", (w, w), 0)
+    ImageDraw.Draw(top).rounded_rectangle([3, 3, w - round(10 * s), w - round(10 * s)], radius=4 * s, fill=255)
+    grain = ImageChops.multiply(ImageChops.multiply(grain, _fall(w, w, 110)), top)
+    grain = grain.point(lambda v: 0 if v < 8 else v)
+    out = Image.merge("RGB", [grain.point(lambda v, m=m: int(v * m)) for m in (1.25, 0.9, 0.58)]).convert("RGBA")
+    face = Image.new("L", (w, w), 0)
+    ImageDraw.Draw(face).rounded_rectangle([0, 0, w - round(7 * s), w - round(7 * s)], radius=4 * s, fill=255)
+    o = max(2, round(2.4 * s))
+    moved = Image.new("L", (w, w), 0)
+    moved.paste(face, (o, o))
+    edge = ImageChops.subtract(face, moved).filter(ImageFilter.GaussianBlur(0.6))
+    edge = ImageChops.multiply(edge, _fall(w, w, 0).point(lambda v: max(0, int((v - 40) * 1.18))))
+    edge = ImageChops.multiply(edge, _noise(w, w, 9, 9, 5).point(lambda v: min(255, 150 + v // 2)))
+    out.alpha_composite(tint(edge.point(lambda v: v * 190 // 255), (226, 180, 122)))
+    out.putalpha(a)
+    return out
+
+
+def night_sorts(S):
+    """The lead sorts turned down: dark metal, lit on the top and left."""
+    w, h, day, date = _sorts(S)
+    s = S / 438
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    for x, y in day + date:
+        d.rounded_rectangle([x, y, x + w - 1, y + h - 1], radius=2 * s, fill=(17, 16, 15, 255))
+        for i in range(w - 4):
+            v = int(92 - 62 * i / w)
+            d.point((x + 2 + i, y), fill=(v, v - 3, v - 8, 255))
+        for i in range(h - 4):
+            v = int(80 - 56 * i / h)
+            d.point((x, y + 2 + i), fill=(v, v - 3, v - 8, 255))
+    return out
 
 
 # ---------------------------------------------------------------- sorts, rule, ornaments
@@ -345,7 +398,7 @@ def outline(mask_k, w, s):
 def _sorts(S):
     s = S / 438
     w, h, g, mid = round(30 * s), round(40 * s), round(1 * s), round(14 * s)
-    y = round(39 * s)
+    y = round(47 * s)
     total = 5 * w + 3 * g + mid
     x = round(S / 2 - total / 2)
     day = [(x + i * (w + g), y) for i in range(3)]
@@ -369,7 +422,7 @@ def sorts_art(S):
     return out
 
 
-def sort_font(name, chars, w, h, s):
+def sort_font(name, chars, w, h, s, color=(26, 20, 17)):
     k = 4
     f = font("Fraunces", 26 * s * k, wght=800, opsz=36, soft=0)
     cap = f.getbbox("H", anchor="ls")
@@ -381,7 +434,7 @@ def sort_font(name, chars, w, h, s):
         ImageDraw.Draw(big).text((w * k / 2 - (bb[0] + bb[2]) / 2, (h - 5 * s) * k / 2 - (cap[1] + cap[3]) / 2),
                                  src, font=f, fill=255, anchor="ls")
         key = f"{name}_{ord(ch):x}"
-        imgs[key] = tint(big.resize((w, h), Image.LANCZOS), (26, 20, 17))
+        imgs[key] = tint(big.resize((w, h), Image.LANCZOS), color)
         rows.append(f'<Character name="{ch}" resource="{key}" width="{w}" height="{h}"/>')
     return imgs, f'<BitmapFont name="{name}">\n      ' + "\n      ".join(rows) + "\n    </BitmapFont>"
 
@@ -389,7 +442,7 @@ def sort_font(name, chars, w, h, s):
 def _rule(S):
     s = S / 438
     x0, x1 = round(120 * s), round(318 * s)
-    return x0, x1, round(336 * s), round(13 * s)
+    return x0, x1, round(343 * s), round(13 * s)
 
 
 def rule_art(S):
@@ -428,7 +481,7 @@ def _orn(S):
     s = S / 438
     pitch, w = round(14 * s), round(12 * s)
     x0 = round(S / 2 - (10 * pitch - (pitch - w)) / 2)
-    return [(x0 + i * pitch, round(355 * s)) for i in range(10)], w
+    return [(x0 + i * pitch, round(362 * s)) for i in range(10)], w
 
 
 def diamond(w, fill, edge=None):
@@ -462,7 +515,13 @@ def build(S):
     masks["f"] = _flower_mask(bw, K, s)
     for n, (key, m) in enumerate(masks.items()):
         imgs[f"ink{key}"], imgs[f"rel{key}"] = relief(m, bw, s, 200 + n * 5)
-        imgs[f"out{key}"] = outline(m, bw, s)
+        dim = 0.42 if key == "f" else 1.0  # the flower is ornament: well under the figures
+        lamp = Image.merge("RGBA", [_fall(bw, bw, 210)] * 3 + [Image.new("L", (bw, bw), 255)])
+        imgs[f"nink{key}"] = _dim(ImageChops.multiply(imgs[f"ink{key}"], lamp), dim)
+        # only the relief on the inked face itself: the pale cut line round it would read as an outline
+        nrel = lights_down(imgs[f"rel{key}"], level=0.5 * dim, black=0.3)
+        nrel.putalpha(ImageChops.multiply(nrel.getchannel("A"), imgs[f"ink{key}"].getchannel("A")))
+        imgs[f"nrel{key}"] = nrel
 
     # which figure each block shows
     slots = [  # (block, figures, expression giving the figure's index, "f" = 0 in the hour tens)
@@ -487,8 +546,8 @@ def build(S):
                 a = cond(e, val)
                 live.append(f'<PartImage x="{x}" y="{y}" width="{bw}" height="{bw}" alpha="0" tintColor="{cfg(0)}">{a}<Image resource="ink{k_}"/></PartImage>')
                 live.append(part_image(f"rel{k_}", x, y, bw, bw, alpha=0, inner=a))
-                if k_ != "f":
-                    amb.append(part_image(f"out{k_}", x, y, bw, bw, alpha=0, inner=a))
+                amb.append(f'<PartImage x="{x}" y="{y}" width="{bw}" height="{bw}" alpha="0" tintColor="{cfg(1)}">{a}<Image resource="nink{k_}"/></PartImage>')
+                amb.append(part_image(f"nrel{k_}", x, y, bw, bw, alpha=0, inner=a))
 
     # day and date on lead sorts
     sw, sh, day, date = _sorts(S)
@@ -496,11 +555,22 @@ def build(S):
     fi, fx = sort_font("lps", chars, sw, sh, s)
     imgs.update(fi)
 
-    def sorts_text(x, n, template, expr):
-        return text(x, day[0][1], n * sw + (n - 1) * (day[1][0] - day[0][0] - sw), sh, template, [expr], size=sh, family="lps", bitmap=True)
+    nfi, nfx = sort_font("lpn", chars, sw, sh, s, color=(118, 108, 94))
+    imgs.update(nfi)
+
+    def sorts_text(x, n, template, expr, family="lps"):
+        return text(x, day[0][1], n * sw + (n - 1) * (day[1][0] - day[0][0] - sw), sh, template, [expr], size=sh, family=family, bitmap=True)
 
     dayt = sorts_text(day[0][0], 3, "%s", "[DAY_OF_WEEK_S]")
     dts = [sorts_text(date[0][0], 1, "%d", "floor([DAY] / 10)"), sorts_text(date[1][0], 1, "%d", "[DAY] % 10")]
+
+    ndate = [sorts_text(day[0][0], 3, "%s", "[DAY_OF_WEEK_S]", "lpn"),
+             sorts_text(date[0][0], 1, "%d", "floor([DAY] / 10)", "lpn"), sorts_text(date[1][0], 1, "%d", "[DAY] % 10", "lpn")]
+    night = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    for i, (x, y) in enumerate(pos):
+        night.alpha_composite(night_block(block(bw, 100 + i * 17, s), s), (x, y))
+    night.alpha_composite(night_sorts(S))
+    imgs["night"] = night
 
     rx0, rx1, ry, rh = _rule(S)
     imgs["slide"] = slide_art(S)
@@ -522,7 +592,7 @@ def build(S):
 
     scene = "\n    ".join([
         group("active", S, [full_image("bed", S), tinted("stains"), *live, dayt, *dts, slide, *lit], "active"),
-        group("ambient", S, amb, "ambient"),
+        group("ambient", S, [full_image("night", S), *amb, *ndate], "ambient"),
     ])
 
     prev = imgs["bed"].copy()
@@ -540,5 +610,5 @@ def build(S):
     for x, y in orn[:8]:
         prev.alpha_composite(imgs["lit"], (x + 1, y + 1))
     configs, strings = theme_config(THEMES, label="Ink")
-    return {"images": imgs, "scene": scene, "bitmap_fonts": fx,
+    return {"images": imgs, "scene": scene, "bitmap_fonts": fx + "\n    " + nfx,
             "preview": circle_clip(prev).convert("RGB"), "configs": configs, "strings": strings}

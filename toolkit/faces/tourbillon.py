@@ -6,6 +6,7 @@ recessed (bevelled bezel, shadow cast by the dial edge, a glint on the crystal),
 with a ruby jewel crosses it, a gold wheel turns slowly beneath. Applied faceted batons, leaf hands."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Tourbillon"
 CLOCK = "ANALOG"
@@ -298,11 +299,11 @@ def mesh_phase(phi, th_a, na, nb):
     return phi + 180 - xb * 360.0 / nb
 
 
-# per theme: dial tint, metal (indices, hands, cap), printed ink
+# per theme: dial tint, metal (indices, hands, cap), printed ink, metal by night, sheen of the dial by night
 THEMES = [
-    ("Onyx", ["#2b2d33", "#eceff4", "#c9ced8"]),
-    ("Silver", ["#dcdfe4", "#2d3342", "#545a68"]),
-    ("Midnight", ["#1f3466", "#eef0f4", "#a9b4cc"]),
+    ("Onyx", ["#2b2d33", "#eceff4", "#c9ced8", "#eceff4", "#9aa0b2"]),
+    ("Silver", ["#dcdfe4", "#2d3342", "#545a68", "#dfe4ee", "#d0d4de"]),
+    ("Midnight", ["#1f3466", "#eef0f4", "#a9b4cc", "#eef0f4", "#648ae0"]),
 ]
 GOLD = ((112, 80, 34), (242, 202, 120))
 STEEL = ((112, 118, 130), (238, 242, 250))
@@ -361,17 +362,6 @@ def leaf_hand(S, Z, L, W, tail):
     d.line(P([(c, c - L + 2), (c, c - L * 0.05)]), fill=(255, 255, 255, 230), width=round(0.9 * Z * K))
     out = fin(im, S)
     return drop(out, 1.5, 3, 2.4, 150)
-
-
-def hand_aod(S, Z, L, W, tail):
-    c = S / 2
-    n = 36
-    ys = [c + tail - (L + tail) * i / n for i in range(n + 1)]
-    hw = [W / 2 * math.sin(math.pi * (i / n) ** 0.72) ** 0.85 for i in range(n + 1)]
-    pts = [(c - h, y) for h, y in zip(hw, ys)] + [(c + h, y) for h, y in zip(hw, ys)][::-1]
-    im, d = canvas(S)
-    d.polygon(P(pts), outline=(150, 154, 164, 255), width=round(1.5 * K))
-    return down(im, S)
 
 
 def indices(S, Z):
@@ -573,6 +563,60 @@ def cap_image(S, Z):
     return drop(lay, 1, 2, 2.0, 170)
 
 
+# ------------------------------------------------------------------------------------- always-on
+
+def night_sheen(S, Z):
+    """The satin dial by night (greyscale, tinted live): the brushed fan of light, faint, on true black."""
+    c = S / 2
+    rnd = random.Random(11)
+    tab = [rnd.uniform(-1, 1) for _ in range(720)]
+    a0 = math.atan2(-1, -1)
+    ax, ay = c + AP[0] * Z, c + AP[1] * Z
+
+    def f(x, y):
+        dx, dy = x - c, y - c
+        r = math.hypot(dx, dy) / c
+        a = math.atan2(dy, dx)
+        u = (a / (2 * math.pi) + 0.5) * 720
+        i = int(u) % 720
+        g = tab[i] * (1 - (u - int(u))) + tab[(i + 1) % 720] * (u - int(u))
+        axis = math.cos(a - a0)
+        lob = axis * axis * (1.0 if axis > 0 else 0.55)
+        v = 24 * lob * smooth(0.04, 0.45, r) * (1 - smooth(0.55, 0.84, r)) * (1 + 0.14 * g)
+        v *= smooth(RA + 9, RA + 30, math.hypot(x - ax, y - ay) / Z)
+        v = max(0.0, v - 4) * 1.05
+        return (v, v, v)
+    return vfield((S, S), f)
+
+
+def night_movement(S, Z, sprites, under):
+    """The open aperture by night, at rest: the gold cage and balance as real dimmed metal over the driving wheel,
+    under the bridge and inside the polished bezel. `sprites` are (image, x, y, angle)."""
+    c = S / 2
+    ax, ay = c + AP[0] * Z, c + AP[1] * Z
+
+    def turned(layer, img, x, y, ang):
+        layer.alpha_composite(img.rotate(-ang, resample=Image.BICUBIC), (round(x - img.width / 2), round(y - img.height / 2)))
+    hole = Image.new("L", (S * 3, S * 3), 0)
+    circle(ImageDraw.Draw(hole), ax, ay, RA * Z, 3, fill=255)
+    hole = hole.resize((S, S), Image.LANCZOS)
+    deep = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    turned(deep, *under)
+    out = lights_down(deep, level=0.42, black=0.32)
+    out.alpha_composite(disc_shadow(out, ax, ay, 59 * Z, 3, 6, 5, 190))
+    cage = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for spr in sprites:
+        turned(cage, *spr)
+    out.alpha_composite(lights_down(cage, level=0.86, black=0.16, sat=1.0))
+    clipped = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    clipped.paste(out, (0, 0), hole)
+    front = aperture_fg(S, Z)
+    bezel = lights_down(front, level=0.54, black=0.60, sat=1.0)
+    bezel.paste(lights_down(front, level=0.68, black=0.20, sat=1.0), (0, 0), hole)  # the bridge and its jewel
+    clipped.alpha_composite(bezel)
+    return clipped
+
+
 def _mul(im, rgb):
     ch = im.convert("RGBA").split()
     return Image.merge("RGBA", [x.point(lambda v, m=m: v * m // 255) for x, m in zip(ch[:3], rgb)] + [ch[3]])
@@ -596,17 +640,13 @@ def build(S):
     imgs["shadows"] = sh
     imgs["hour"] = leaf_hand(S, Z, S * 0.27, S * 0.064, S * 0.07)
     imgs["minute"] = leaf_hand(S, Z, S * 0.415, S * 0.052, S * 0.08)
-    imgs["hour_aod"] = hand_aod(S, Z, S * 0.27, S * 0.064, S * 0.07)
-    imgs["minute_aod"] = hand_aod(S, Z, S * 0.415, S * 0.052, S * 0.08)
-    ai, ad = canvas(S)
-    for h in range(12):
-        if h == 6:
-            continue
-        x0, y0 = polar(c, c, S * 0.415, h * 30)
-        x1, y1 = polar(c, c, S * 0.452, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(110, 114, 124, 255), width=round(1.8 * SS))
-    circle(ad, ax, ay, (RA + 3) * Z, SS, outline=(90, 94, 104, 255), width=round(1.4 * SS))
-    imgs["aod"] = down(ai, S)
+    # always-on: the same dial with the lights down: the movement at rest, the applied batons, solid hands
+    imgs["aod_sheen"] = night_sheen(S, Z)
+    imgs["aod_movement"] = night_movement(S, Z, [(cage, ax, ay, 32 * 6), (bal, ax, ay, -32 * 12)], (wh, wx, wy, 0))
+    imgs["aod_indices"] = lights_down(imgs["indices"], level=0.66, black=0.2)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=96, hi=232)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=96, hi=232)
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
 
     wexpr, wanim = spin(0.25, 0.0, ccw=True)
     cexpr, canim = sec_spin(1)
@@ -630,7 +670,14 @@ def build(S):
             tinted(rotating("minute", S, "([MINUTE] + [SECOND] / 60) * 6"), 1),
             tinted(full_image("cap", S), 1),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_sheen", S), 4),
+            full_image("aod_movement", S),
+            tinted(full_image("aod_indices", S), 3),
+            tinted(rotating("hour_aod", S, "([HOUR_0_11] + [MINUTE] / 60) * 30"), 3),
+            tinted(rotating("minute_aod", S, "([MINUTE] + [SECOND] / 60) * 6"), 3),
+            tinted(full_image("cap_aod", S), 3),
+        ], "ambient"),
     ])
     th = THEMES[0][1]
     cols = [hexrgb(h) for h in th]

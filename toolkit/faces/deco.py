@@ -2,7 +2,7 @@
 sunburst towers in fine inlaid gold, tall geometric numerals at the quarters, a stepped and fluted
 gold bezel, open-worked hands and a small date in a stepped frame."""
 from faces.lib import *
-from faces.guilloche import silhouette_shadow, metal_cap, tinted, shadow_part, shadow_second, second_hand
+from faces.guilloche import smooth, silhouette_shadow, metal_cap, night_hand, tinted, shadow_part, shadow_second, second_hand
 
 NAME = "Deco"
 CLOCK = "ANALOG"
@@ -370,35 +370,82 @@ def hand(S, key):
     return out.resize((S, S), Image.LANCZOS)
 
 
-def hand_outline(S, key, col):
-    spec = HANDS[key]
-    im = Image.new("RGBA", (S * K, S * K), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    pts = [(x * K, y * K) for x, y in _profile(S, spec["out"])]
-    d.line(pts + pts[:1], fill=col + (255,), width=round(1.3 * K), joint="curve")
-    return im.resize((S, S), Image.LANCZOS)
-
-
 def cap(S):
     return metal_cap(S, S * 0.024, [(0, "#7a581a"), (0.5, "#e2bc68"), (1, "#fff6d2")], rim="#2a1c05")
 
 
-def ambient(S):
-    """The same numerals and towers in outline, very sparse."""
+# ------------------------------------------------------------------------------------- always-on
+
+def _field(S, fn):
+    """A smooth greyscale field: fn(radius in screen widths, bearing in degrees) -> 0..1."""
+    n = 219
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * min(1.0, fn(math.hypot((x + 0.5) / n - 0.5, (y + 0.5) / n - 0.5),
+                                       math.degrees(math.atan2((x + 0.5) / n - 0.5, 0.5 - (y + 0.5) / n)))))
+               for y in range(n) for x in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _lamp(a):
+    """A low lamp: full on the upper left tower, half on the one opposite, a trace on the other two."""
+    lam = math.cos(math.radians(a + 45))
+    return 0.12 + 0.88 * max(0.0, lam) ** 3 + 0.46 * max(0.0, -lam) ** 3
+
+
+def _dim(img, mask, level, floor=0):
+    """Scale a layer by level and a light field, take a small floor off and dither: it ends in true black."""
+    rgb = ImageChops.multiply(img.convert("RGB"), Image.merge("RGB", [mask] * 3))
+    rgb = rgb.point([max(0, round(v * level) - floor) for v in range(256)] * 3)
+    rnd = random.Random(9)
+    noise = Image.new("L", img.size)
+    noise.putdata([rnd.randrange(2) for _ in range(img.width * img.height)])
+    on = rgb.convert("L").point(lambda v: 255 if v else 0)
+    rgb = ImageChops.add(rgb, Image.merge("RGB", [ImageChops.multiply(noise, on)] * 3))
+    out = rgb.convert("RGBA")
+    out.putalpha(img.getchannel("A"))
+    return out
+
+
+def night_rays(S):
+    """The sunburst towers as solid metal: every other ray a polished leaf, its partner barely lit,
+    brightest out at the stepped crown and falling to black toward the hands (greyscale, tinted)."""
     c = S / 2
-    nm = numeral_mask(S)
-    edge = ImageChops.subtract(nm, nm.filter(ImageFilter.MinFilter(2 * round(1.1 * K) + 1)))
+    leaf, dl = _mask(S)
+    half_, dh = _mask(S)
+    for mid in (45, 135, 225, 315):
+        for i in range(-6, 6):
+            off = i * 4.5
+            r = fan_radius(S, max(abs(off), abs(off + 4.5)) - 0.1) - 5.5
+            r0 = S * FAN_IN + 5
+            pts = arc_pts(c, c, r, mid + off + 0.55, mid + off + 3.95, 4) + arc_pts(c, c, r0, mid + off + 3.4, mid + off + 1.1, 4)
+            (dl if i % 2 == 0 else dh).polygon([(x * K, y * K) for x, y in pts], fill=255)
+    m = ImageChops.lighter(leaf, half_.point(lambda v: v * 24 // 100))
+    plate = metal(S, ImageChops.lighter(leaf, half_))
+    shade = m.resize((S, S), Image.LANCZOS)
+    soft = shade.filter(ImageFilter.MaxFilter(3))
+    light = _field(S, lambda r, a: _lamp(a) * (0.06 + 0.94 * smooth(0.14, 0.40, r) ** 1.3))
+    return _dim(plate, ImageChops.multiply(light, soft), 0.62, floor=4)
+
+
+def night_inlay(S, lines):
+    """The inlaid frames of the towers, catching the same lamp."""
+    c = S / 2
     m, d = _mask(S)
     for mid in (45, 135, 225, 315):
-        _line(d, fan_profile(S, mid), 1.0)
-    x, y = date_centre(S)
-    d.rectangle([(x - 23) * K, (y - 18) * K, (x + 23) * K, (y + 18) * K], outline=255, width=K)
-    out = Image.new("RGBA", (S * K, S * K), (112, 90, 52, 0))
-    out.putalpha(m)
-    top = Image.new("RGBA", (S * K, S * K), (188, 156, 96, 0))
-    top.putalpha(edge)
-    out.alpha_composite(top)
-    return out.resize((S, S), Image.LANCZOS)
+        _line(d, fan_profile(S, mid), 2.4)
+    keep = ImageChops.multiply(lines.getchannel("A"), m.resize((S, S), Image.LANCZOS))
+    layer = lines.copy()
+    layer.putalpha(keep)
+    return _dim(layer, _field(S, lambda r, a: _lamp(a) * smooth(0.16, 0.36, r)), 0.62, floor=3)
+
+
+def night_lacquer(S, plate):
+    """The polish left in the lacquer: one broad soft sheen from the upper left."""
+    def fn(r, a):
+        x, y = r * math.sin(math.radians(a)), -r * math.cos(math.radians(a))
+        d2 = (x + 0.17) ** 2 + (y + 0.19) ** 2
+        return max(0.0, 1 - d2 / 0.075) ** 2
+    return _dim(plate, _field(S, fn), 0.14, floor=3)
 
 
 def build(S):
@@ -410,8 +457,17 @@ def build(S):
     under.putalpha(ImageChops.offset(inlay, 5, 8).filter(ImageFilter.GaussianBlur(3)).resize((S, S), Image.LANCZOS).point(lambda v: v * 150 // 255))
     imgs = {"lacquer": lacquer(S), "gloss": gloss(S), "under": under, "inlay": lines, "bezel": bezel(S),
             "dframe": date_frame(S), "cap": cap(S), "hour": hand(S, "hour"), "minute": hand(S, "minute"),
-            "aod": ambient(S), "hour_aod": hand_outline(S, "hour", (196, 164, 100)),
-            "minute_aod": hand_outline(S, "minute", (196, 164, 100))}
+            }
+    imgs["rays_aod"] = night_rays(S)
+    imgs["inlay_aod"] = night_inlay(S, lines)
+    imgs["lacquer_aod"] = night_lacquer(S, imgs["lacquer"])
+    imgs["bezel_aod"] = _dim(imgs["bezel"], _field(S, lambda r, a: max(0.0, math.cos(math.radians(a + 45))) ** 24
+                                                  + 0.6 * max(0.0, -math.cos(math.radians(a + 45))) ** 20), 0.55, floor=4)
+    imgs["numerals_aod"] = _dim(metal(S, nm, grey=False), Image.new("L", (S, S), 255), 0.80)
+    imgs["dframe_aod"] = _dim(imgs["dframe"], Image.new("L", (S, S), 255), 0.55)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=96, hi=228, halo=200)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=96, hi=228, halo=200)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=70, hi=205, halo=0)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6, 160)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.6, 145)
 
@@ -438,8 +494,17 @@ def build(S):
             second_hand(S, sec_len, sec_tail, cfg(3), width=1.4, cw=(S * 0.0125, S * 0.070)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S),
-                             text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=20, color="#a08754"), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("lacquer_aod", S), 0),
+            tinted(full_image("rays_aod", S), 1),
+            tinted(full_image("inlay_aod", S), 1),
+            full_image("bezel_aod", S),
+            full_image("numerals_aod", S),
+            full_image("dframe_aod", S),
+            text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=20, color="#b39a62", weight="MEDIUM"),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

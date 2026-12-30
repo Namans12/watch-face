@@ -1,8 +1,9 @@
 """Metro: a tiled wall in an old underground station. Glossy bevelled wall tiles carry an inlaid mosaic
 panel: the time is set in ivory glass tesserae on a coloured field inside a gold and chequer border.
 The date is on an enamel plaque above, the battery on a smaller one below, and one amber tessera goes
-round the border once a minute. Fields: cobalt, oxblood, bottle green. Always-on keeps the figures as
-small dim stones on black."""
+round the border once a minute. Fields: cobalt, oxblood, bottle green. Always-on is the same
+mosaic with the platform lamps down: solid cream figures, the coloured field a very dark tile texture and a
+little light left on the gold border."""
 import math
 import random
 
@@ -31,7 +32,7 @@ GOLD = [(214, 168, 78), (192, 146, 62), (232, 190, 102), (170, 128, 54)]
 
 FIGURES = {
     "0": "..###.. .#####. ###.### ##...## ##...## ##...## ##...## ##...## ##...## ##...## ##...## ###.### .#####. ..###..",
-    "1": "...##.. ..###.. .####.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. .###### .######",
+    "1": "...##.. ..###.. .####.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ...##.. ####### #######",
     "2": "..###.. .#####. ###.### ##...## .....## .....## ....### ...###. ..###.. .###... ###.... ##..... ####### #######",
     "3": "..###.. .#####. ###.### ##...## .....## ....### ..####. ..####. ....### .....## ##...## ###.### .#####. ..###..",
     "4": "....##. ...###. ...###. ..####. ..#.##. .##.##. .##.##. ##..##. ####### ####### ....##. ....##. ....##. ....##.",
@@ -103,15 +104,13 @@ def figure(rows, s, ambient=False, seed=0):
     rnd = random.Random(500 + seed)
     pitch = P * s
     cells = [(i, j) for j, row in enumerate(rows) for i, c in enumerate(row) if c == "#"]
-    if not ambient:  # its own bed of grout, so the field never peeps through
-        for i, j in cells:
-            d.rectangle([(i * pitch - .2 * s) * k, (j * pitch - .2 * s) * k, ((i + 1) * pitch + .2 * s) * k, ((j + 1) * pitch + .2 * s) * k],
-                        fill=GROUT + (255,))
+    cut = 1.05 if ambient else .5       # with the lamps down the joints between the tiles read wider
+    bed, glass = ((0, 0, 0), tuple(c * 70 // 100 for c in IVORY)) if ambient else (GROUT, IVORY)
+    for i, j in cells:  # its own bed of grout, so the field never peeps through
+        d.rectangle([(i * pitch - .2 * s) * k, (j * pitch - .2 * s) * k, ((i + 1) * pitch + .2 * s) * k, ((j + 1) * pitch + .2 * s) * k],
+                    fill=bed + (255,))
     for i, j in cells:
-        if ambient:
-            stone(d, i * pitch + 1.4 * s, j * pitch + 1.4 * s, pitch - 2.8 * s, (128, 124, 112), rnd, k, False)
-        else:
-            stone(d, i * pitch + .5 * s, j * pitch + .5 * s, pitch - 1.0 * s, IVORY, rnd, k)
+        stone(d, i * pitch + cut * s, j * pitch + cut * s, pitch - 2 * cut * s, glass, rnd, k)
     return im.resize((W, H), Image.LANCZOS)
 
 
@@ -129,6 +128,37 @@ def lamp(s):
     stone(d, c - 4.7 * s, c - 4.7 * s, 9.4 * s, (255, 172, 36), random.Random(2), k)
     d.ellipse([(c - 2.4 * s) * k, (c - 2.6 * s) * k, (c + 1.4 * s) * k, (c + 1.2 * s) * k], fill=(255, 248, 208, 255))
     out.alpha_composite(im.resize((W, W), Image.LANCZOS))
+    return out
+
+
+# ---------------------------------------------------------------- always-on
+
+def falloff(S, box, start, across, down_):
+    """L ramp over a 438-unit box: what the last lamp, up and to the left, still reaches."""
+    s = S / 438
+    x0, y0, x1, y1 = box
+    n = S // 3
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            u = ((x + .5) * S / n / s - x0) / (x1 - x0)
+            v = ((y + .5) * S / n / s - y0) / (y1 - y0)
+            px[x, y] = int(255 * min(1.0, max(0.0, start - across * u - down_ * v)))
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def night(im, level, ramp, black):
+    """The lit artwork turned down along `ramp`; what nears `black` fades out."""
+    a = im.getchannel("A")
+    rgb = Image.new("RGB", im.size)
+    rgb.paste(im.convert("RGB"), (0, 0), a)
+    rgb = ImageChops.multiply(rgb.point([round(v * level) for v in range(256)] * 3), Image.merge("RGB", [ramp] * 3))
+    lo, hi = black * .6, black * 1.7       # a soft edge, so the light dies away instead of breaking off
+    keep = rgb.convert("L").point(lambda v: int(255 * min(1.0, max(0.0, (v - lo) / (hi - lo)))))
+    out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    out.paste(rgb, (0, 0), keep)
+    out.putalpha(keep)
     return out
 
 
@@ -304,7 +334,7 @@ def build(S):
 
     di, dx, dh = enamel_font("mtd", DATE_CHARS, 27, s, IVORY)
     bi, bx, bh = enamel_font("mtb", "0123456789%", 24, s, IVORY)
-    ai, ax, _ = enamel_font("mta", DATE_CHARS, 25, s, (150, 146, 134))
+    ai, ax, _ = enamel_font("mta", DATE_CHARS, 27, s, (172, 166, 148))
     imgs.update(di)
     imgs.update(bi)
     imgs.update(ai)
@@ -367,13 +397,14 @@ def build(S):
                f'<Transform target="y" value="{xml_escape(ey)}">{ease}</Transform>'
                f'{part_image("metro_lamp", 0, 0, lw, lw)}</Group>')
 
-    line, d = canvas(S, 4)
-    for x0, y0, x1, y1, r in (DATE_BOX + (9,), (X0 - 6, Y0 - 6, X0 + COLS * P + 6, Y0 + ROWS * P + 6, 5)):
-        d.rounded_rectangle([x0 * s * 4, y0 * s * 4, x1 * s * 4, y1 * s * 4], radius=r * s * 4, outline=(74, 68, 56, 255), width=int(1.4 * s * 4))
-    imgs["metro_aod"] = down(line, S)
+    panel_box = (X0, Y0, X0 + COLS * P, Y0 + ROWS * P)
+    imgs["metro_field_a"] = night(grey, .27, falloff(S, panel_box, 1.18, .32, .76), 19)
+    imgs["metro_trim_a"] = night(border, .52, falloff(S, panel_box, .9, .12, 1.0), 16)
+    imgs["metro_enamel_a"] = night(date_face, .25, falloff(S, DATE_BOX, 1.2, .5, .5), 24)
     active = [full("metro_wall"), full("metro_field", cfg(0)), full("metro_enamel", cfg(1)), full("metro_trim"),
               time_parts("d"), date_text("mtd"), battery, *segs, seconds]
-    ambient = [full("metro_aod"), time_parts("a"), date_text("mta")]
+    ambient = [full("metro_field_a", cfg(0)), full("metro_enamel_a", cfg(1)), full("metro_trim_a"), time_parts("a"),
+               date_text("mta")]
     scene = "\n    ".join([group("active", S, active, "active"), group("ambient", S, ambient, "ambient")])
 
     # picker thumbnail

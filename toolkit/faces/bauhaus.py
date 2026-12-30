@@ -4,16 +4,16 @@ circle; eight small ink bars mark the other hours. The hands are shapes of the s
 short bar for the hour, a slim long bar for the minute, and a small red disc that rides the rim of the
 central card plate once a minute. Colourways Primary, Night and Sage tint the card live."""
 from faces.lib import *
-from faces.guilloche import shadow, silhouette_shadow, shadow_part, tinted
+from faces.guilloche import column, mul, shadow, silhouette_shadow, shadow_part, tinted
 
 NAME = "Bauhaus"
 CLOCK = "ANALOG"
 
-# ground, triangle, circle, square (and seconds), ink (hands, half disc, bars)
+# ground, triangle, circle, square (and seconds), ink (hands, half disc, bars), paper-pale ink for always-on
 THEMES = [
-    ("Primary", ["#ece5d4", "#f2b718", "#1f4c9c", "#cb331f", "#1c1b19"]),
-    ("Night", ["#202228", "#eab21d", "#2d5db5", "#d4432c", "#e8e2d2"]),
-    ("Sage", ["#c2c8b1", "#dca63f", "#31536a", "#a8462c", "#20251d"]),
+    ("Primary", ["#ece5d4", "#f2b718", "#1f4c9c", "#cb331f", "#1c1b19", "#e4dcc8"]),
+    ("Night", ["#202228", "#eab21d", "#2d5db5", "#d4432c", "#e8e2d2", "#e8e2d2"]),
+    ("Sage", ["#c2c8b1", "#dca63f", "#31536a", "#a8462c", "#20251d", "#d7dcc6"]),
 ]
 DATE_INK = "#f6f1e4"
 K = 4
@@ -169,23 +169,30 @@ def orbit_disc(S, colour, ox=0, oy=0, alpha=255):
             f'<Ellipse x="{c - q}" y="{c - r - q}" width="{2 * q}" height="{2 * q}"><Fill color="{colour}"/></Ellipse></PartDraw>')
 
 
-def ambient(S):
-    """Outlines only on black."""
-    c = S / 2
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    for name, (m, _) in shapes(S).items():
-        big = m.resize((S * 3, S * 3), Image.LANCZOS).point(lambda v: 255 if v > 127 else 0)
-        edge = ImageChops.subtract(big, big.filter(ImageFilter.MinFilter(5))).resize((S, S), Image.LANCZOS)
-        out.alpha_composite(tint(edge, (122, 118, 108)))
-    out.alpha_composite(bars(S, (104, 100, 92), w=S * 0.005))
+def night_sheen(S):
+    """Always-on: a breath of light on the upper left of the centre card, dying to black before it closes."""
+    c, r = S / 2, _geom(S)[2]
+    m = _mask(S, lambda d: d.ellipse([(c - r) * K, (c - r) * K, (c + r) * K, (c + r) * K], fill=255))
+    rnd = random.Random(21)
+    px = []
+    for y in range(S):
+        for x in range(S):
+            u, v = (x + 0.5 - c) / r, (y + 0.5 - c) / r
+            side = max(0.0, -(u + v) * 0.707)  # towards the light
+            edge = min(1.0, math.hypot(u, v))
+            px.append(max(0, int(20 * side ** 1.7 * edge ** 2.0 - 1.5 + rnd.random())))
+    lum = Image.new("L", (S, S))
+    lum.putdata(px)
+    return tint(m, Image.merge("RGB", [lum, lum, lum.point(lambda v: v * 9 // 10)]))
+
+
+def night_hand_of(body):
+    """The same bar with a gentle fall of light along it, so the pale ink reads as card, not a flat fill."""
+    S = body.width
+    col = column(S, [(0.0, "#eeeeee"), (0.62, "#cecece")])
+    out = col.resize((S, S)).convert("RGBA")
+    out.putalpha(body.getchannel("A"))
     return out
-
-
-def ambient_hand(S, width, length, tail, fill):
-    m = _bar_mask(S, width, length, tail)
-    if fill:
-        return tint(m, (186, 182, 170))
-    return tint(ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(3))), (210, 205, 192))
 
 
 def build(S):
@@ -206,9 +213,11 @@ def build(S):
     imgs["hub"], dot = hub(S)
     imgs["hubdot"] = tint(dot, (255, 255, 255))
     imgs["hub_sh"] = _shadow_of(imgs["hub"].getchannel("A"), 2, 3, 2, 100)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = ambient_hand(S, hw, lh, S * 0.052, False)
-    imgs["minute_aod"] = ambient_hand(S, mw * 0.6, lm, S * 0.076, True)
+    imgs["aod"] = night_sheen(S)
+    for key in ("hour", "minute"):
+        imgs[key + "_aod"] = night_hand_of(imgs[key])
+        imgs[key + "_cut"] = silhouette_shadow(imgs[key], S * 0.006, 255)
+    imgs["hub_aod"] = mul(imgs["hub"], (232, 232, 232))
 
     # date inside the blue circle: figures optically centred on it
     di, dxml, size, top, bot = digit_font("bhd", "Outfit", round(S * 0.078), wght=500, colour=DATE_INK, chars="0123456789")
@@ -216,7 +225,11 @@ def build(S):
     bw = round(u)
     bx, by = round(c + rm - bw / 2), round(c - (top + bot) / 2)
     date = text(bx, by, bw, imgs["bhd_30"].height, "%s", ["[DAY]"], size=size, family="bhd", bitmap=True)
-    aod_date = f'<Group name="aoddate" x="0" y="0" width="{S}" height="{S}" alpha="150">{date}</Group>'
+    def dim(alpha, xml):
+        """Turned down on the part itself, so every renderer shows it the same way."""
+        head, rest = xml.split(">", 1)
+        head = head.replace(' alpha="255"', "")
+        return head.replace(" ", f' alpha="{alpha}" ', 1) + ">" + rest
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -236,7 +249,14 @@ def build(S):
             orbit_disc(S, argb("#000000", 34), 6, 10), orbit_disc(S, argb("#000000", 40), 4, 7),
             orbit_disc(S, cfg(3)),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), aod_date, hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            full_image("aod", S),
+            dim(140, th("tri", 1)), dim(170, th("circ", 2)), dim(165, th("sq", 3)),
+            dim(105, th("half", 5)), dim(135, th("bars", 5)), dim(215, date),
+            rotating("hour_cut", S, hour_expr), th("hour_aod", 5, hour_expr),
+            rotating("minute_cut", S, min_expr), th("minute_aod", 5, min_expr),
+            th("hub_aod", 5), dim(210, th("hubdot", 3)),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "bitmap_fonts": dxml, "configs": configs, "strings": strings}
     import mock_face

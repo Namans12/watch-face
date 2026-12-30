@@ -4,6 +4,7 @@ tells the hour, the slim gold one circles further out and tells the minute. A th
 the centre to each fish's head (short and thick for the hour), and a firefly glides round the rim once a
 minute."""
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Koi"
 CLOCK = "ANALOG"
@@ -384,21 +385,40 @@ def firefly(S):
     return glow(im.resize((S, S), Image.LANCZOS), S * 0.012, 1.8)
 
 
-def ambient_hand(S, spec, fish, width, k=3):
-    """Always-on: the thread and the fish's outline only."""
-    c = S / 2
-    f = Fish(S, spec)
-    a = fish.getchannel("A").point(lambda v: 255 if v > 225 else 0)
-    edge = ImageChops.subtract(a, a.filter(ImageFilter.MinFilter(3)))
-    out = Image.new("RGBA", (S, S), (150, 138, 112, 0))
-    out.putalpha(edge)
-    ln = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ln)
-    d.line([(c * k, c * k), (c * k, (c - f.r + f.W) * k)], fill=(176, 164, 132, 255), width=round(width * k))
-    br = max(2.0, f.W * 0.17)
-    d.ellipse([(c - br) * k, (c - f.r - br) * k, (c + br) * k, (c - f.r + br) * k], fill=(190, 178, 146, 255))
-    out.alpha_composite(ln.resize((S, S), Image.LANCZOS))
+def dimmed(img, k):
+    """The same pixels with the lights turned down (colour only, the shape keeps its alpha)."""
+    out = img.convert("RGB").point(lambda v: round(v * k)).convert("RGBA")
+    out.putalpha(img.getchannel("A"))
     return out
+
+
+def night_pads(S, lit):
+    """Always-on: the lily pads and lotus as faint real shapes, their wet upper-left rims catching light."""
+    c = S / 2
+    flat = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    flat.alpha_composite(lit)  # the shadows are black on black, so only the pads themselves remain
+    out = dimmed(flat, 0.25)
+    # the wet rim of each pad still catches the light from the upper left
+    a = lit.getchannel("A").point(lambda v: max(0, v - 200) * 255 // 55)
+    moved = Image.new("L", (S, S), 0)
+    off = max(1, round(S / 146))
+    moved.paste(a, (off, off))
+    rim = ImageChops.subtract(a, moved).filter(ImageFilter.GaussianBlur(S / 438))
+    out.paste(dimmed(flat, 0.46), (0, 0), rim)
+    # the twelve-o'clock lotus stays a touch clearer: it says which way is up
+    m = Image.new("L", (S, S), 0)
+    x, y = polar(c, c, S * 0.427, 0)
+    r = S * 0.052
+    ImageDraw.Draw(m).ellipse([x - r, y - r, x + r, y + r], fill=255)
+    out.paste(dimmed(flat, 0.50), (0, 0), m.filter(ImageFilter.GaussianBlur(S * 0.012)))
+    # the pads at six and nine sit under the system's icon and unread dot: hold them back
+    soft = Image.new("L", (S, S), 255)
+    d = ImageDraw.Draw(soft)
+    for ang in (180, 270):
+        x, y = polar(c, c, S * 0.427, ang)
+        d.ellipse([x - r * 1.3, y - r * 1.3, x + r * 1.3, y + r * 1.3], fill=190)
+    out = ImageChops.multiply(out.convert("RGB"), Image.merge("RGB", [soft] * 3))
+    return out.convert("RGBA")
 
 
 def build(S):
@@ -412,16 +432,13 @@ def build(S):
     imgs["minute_sh"] = koi_shadow(S, imgs["minute"])
     imgs["hour_line"] = thread(S, HOUR, 6.4 * u)
     imgs["minute_line"] = thread(S, MINUTE, 2.6 * u)
-    imgs["hour_aod"] = ambient_hand(S, HOUR, imgs["hour"], 5 * u)
-    imgs["minute_aod"] = ambient_hand(S, MINUTE, imgs["minute"], 2 * u)
-    ai, ad = canvas(S)
-    for h in range(12):
-        x, y = polar(c, c, S * 0.43, h * 30)
-        r = S * (0.011 if h == 0 else 0.0062)
-        ad.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=(96, 122, 112, 255))
-    r = S * 0.012
-    ad.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], fill=(150, 138, 112, 255))
-    imgs["aod"] = down(ai, S)
+    # always-on: the same two painted fish and their threads, softly lit, on black water
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=44, hi=200, halo=150)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=70, hi=212, halo=150)
+    imgs["hour_line_aod"] = dimmed(imgs["hour_line"], 0.66)
+    imgs["minute_line_aod"] = dimmed(imgs["minute_line"], 0.76)
+    imgs["centre_aod"] = dimmed(imgs["centre"], 0.66)
+    imgs["aod"] = night_pads(S, imgs["pads"])
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -443,7 +460,14 @@ def build(S):
             full_image("centre", S),
             full_image("fly", S, SECOND_GLIDE),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), turn("hour_aod", hour_expr), turn("minute_aod", min_expr)], "ambient"),
+        group("ambient", S, [
+            full_image("aod", S),
+            turn("hour_line_aod", hour_expr),
+            turn("minute_line_aod", min_expr),
+            turn("hour_aod", hour_expr),
+            turn("minute_aod", min_expr),
+            full_image("centre_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     from mock_face import render

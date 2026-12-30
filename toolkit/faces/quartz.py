@@ -1,25 +1,28 @@
 """Quartz: an early-1980s all-metal digital dress watch. A polished bezel and horizontally brushed
 case plate hold a dark mineral-glass panel, framed by two coloured pinstripes, around a slim LCD with
 fine slanted segments, ghost segments, day and date, seconds and battery. The polished bezel's
-highlights turn gently as the wrist tilts. Colourways: Gold, Steel, Black gold (amber backlight).
+highlights turn gently as the wrist tilts. HH:MM sits on the centre line; the running seconds have their
+own spot at the top right of the LCD, opposite AM/PM. Always-on is the same watch with the lights turned
+down: brushed case catching light from the upper left and solid digits glowing on a dark LCD.
+Colourways: Gold, Steel, Black gold (amber backlight).
 
 Every live element is a tinted bitmap switched by an expression (no fonts)."""
 import math
 
 import mock_face
 from faces.lib import *
-from faces.rampart import DAYS, _sprite, seg_polys, seg_rule
+from faces.rampart import DAYS, _glow, _sprite, seg_polys, seg_rule
 
 NAME = "Quartz"
 CLOCK = "DIGITAL"
 
-# metal, LCD, ink, glass, outer pinstripe, inner pinstripe, engraving
+# metal, LCD, ink, glass, outer pinstripe, inner pinstripe, engraving, always-on digits, always-on metal
 THEMES = [
-    ("Gold", ["#e3c27a", "#c0c4a4", "#1b2016", "#17130e", "#d8b466", "#b4492f", "#4c370e"]),
-    ("Steel", ["#c9ced4", "#b7c2b1", "#131a17", "#0f141b", "#c3cbd4", "#3a7fc0", "#262b32"]),
-    ("Black gold", ["#45423e", "#f0a23a", "#2c1503", "#0c0a08", "#d2a94f", "#8c6524", "#e0bd6c"]),
+    ("Gold", ["#e3c27a", "#c0c4a4", "#1b2016", "#17130e", "#d8b466", "#b4492f", "#4c370e", "#e9e2b6", "#e3c27a"]),
+    ("Steel", ["#c9ced4", "#b7c2b1", "#131a17", "#0f141b", "#c3cbd4", "#3a7fc0", "#262b32", "#d3ece2", "#c9ced4"]),
+    ("Black gold", ["#45423e", "#f0a23a", "#2c1503", "#0c0a08", "#d2a94f", "#8c6524", "#e0bd6c", "#f2a83e", "#a08c5c"]),
 ]
-METAL, LCD_C, INK, GLASS, STRIPE1, STRIPE2, ENGRAVE = range(7)
+METAL, LCD_C, INK, GLASS, STRIPE1, STRIPE2, ENGRAVE, NIGHT, NCASE = range(9)
 
 PANEL = (50, 106, 388, 332)  # dark glass, 438 units
 LCD = (66, 142, 372, 298)
@@ -236,6 +239,59 @@ def lcd_art(S):
     return frame, panel, top
 
 
+def night_art(S, plate, bez, glint, hw, stripe1, stripe2):
+    """Always-on case: the brushed metal (greyscale, tinted live) lit from the upper left and falling to
+    black, the milled edges, and the two pinstripes turned down."""
+    s = S / 438
+
+    def ramp(f):
+        return field(S, lambda x, y: (round(255 * max(0.0, min(1.0, f(x / S, y / S)))),) * 3, dither=0).convert("L")
+    def arc(mid, half, r, width):
+        """Light lying along a stretch of the bezel: brightest at angle `mid` (clock degrees) and radius `r`."""
+        def at(x, y):
+            dx, dy = x - 0.5, y - 0.5
+            a = abs((math.degrees(math.atan2(dx, -dy)) - mid + 180) % 360 - 180)
+            return min(1.0, 1.7 * max(0.0, 1 - (a / half) ** 2)) * max(0.0, 1 - abs(math.hypot(dx, dy) * 438 - r) / width)
+        return ramp(at)
+    # polished bezel: the whole band, bright gold where the light lands, black where it turns away
+    def sweep(mid, half):
+        def at(x, y):
+            a = abs((math.degrees(math.atan2(x - 0.5, 0.5 - y)) - mid + 180) % 360 - 180)
+            return max(0.0, 1 - (a / half) ** 2)
+        return ramp(at)
+    rim = bez.convert("L").point(lambda v: max(0, min(200, round(34 + v * 0.62))))
+    rim = ImageChops.multiply(rim, ImageChops.lighter(sweep(328, 53), sweep(140, 26).point(lambda v: v * 2 // 3)))
+    rim = ImageChops.multiply(rim, bez.getchannel("A"))
+    # brushed plate: only a faint sheen of the grain, following the bezel
+    face = plate.convert("L").point(lambda v: max(0, min(23, round(15 + (v - 205) * 0.45))))
+    face = ImageChops.multiply(face, ImageChops.multiply(sweep(330, 70), arc(330, 120, 188, 42)))
+    lum = ImageChops.lighter(rim, ImageChops.multiply(face, plate.getchannel("A")))
+    shine = ImageChops.multiply(glint.getchannel("A"), arc(326, 34, 213, 9))
+    lum = ImageChops.lighter(lum, shine)
+    metal = Image.alpha_composite(plate, bez)
+    lum = ImageChops.multiply(lum, ImageChops.invert(rrect(S, grow(PANEL, 7), 36)))  # the glass stays black
+    case = tint(metal.getchannel("A"), Image.merge("RGB", [lum.point(lambda v: 0 if v < 9 else v)] * 3))
+    shade = lights_down(hw, level=0.24, black=0.35, sat=0)
+    a = ImageChops.multiply(shade.getchannel("A"), shade.convert("L").point(lambda v: 255 if v > 11 else 0))
+    shade.putalpha(ImageChops.multiply(a, arc(328, 40, 204, 7)))
+
+    def dim(im, f):
+        out = im.copy()
+        out.putalpha(ImageChops.multiply(im.getchannel("A"), ramp(lambda x, y: f * (1.2 - 0.3 * x - 0.3 * y))))
+        return out
+    printed = stripe1.copy()  # keep the stripe itself, drop the printed captions
+    printed.putalpha(ImageChops.multiply(stripe1.getchannel("A"), ImageChops.invert(rrect(S, grow(LCD, 8), 19))))
+    a = printed.getchannel("A")
+    d = ImageDraw.Draw(a)
+    for y in (123, 317):
+        d.rectangle([70 * s, (y - 8) * s, 368 * s, (y + 8) * s], fill=0)
+    printed.putalpha(a)
+    lcd = rrect(S, LCD, 11)
+    edge_ = ImageChops.subtract(lcd, rrect(S, grow(LCD, -1.5), 10))
+    return {"ncase": case, "nshade": shade, "nstripe1": dim(printed, 0.42), "nstripe2": dim(stripe2, 0.5),
+            "nframe": dim(tint(edge_, (110, 110, 100)), 0.6)}
+
+
 def part(key, x, y, w, h, idx=None, cond=None):
     t = f' tintColor="{cfg(idx)}"' if idx is not None else ""
     inner = f'<Transform target="alpha" value="{xml_escape(f"({cond}) ? 255 : 0")}"/>' if cond else ""
@@ -277,13 +333,12 @@ def sliding(name, S, shift, body):
 
 # ---------------------------------------------------------------- build
 
-# time cell: digit 42 x 84, pitch 50, colon between, small seconds to the right
+# time cell: digit 42 x 84, pitch 50, colon between; seconds at the top right
 BIG_W, BIG_H, BIG_T = 42, 84, 6.6
 TIME_Y = 186
-TX = (83, 133, 201, 251)  # ink of 88:88 88 spans 84..354, centred on 219
-COLON_X = 182
-SEC_X = (305, 328)
-SEC_Y = TIME_Y + BIG_H - 37
+TX = (114, 164, 232, 282)  # ink of 88:88 spans 110..328, centred on 219
+COLON_X = 215.3
+SEC_X = (325, 343)
 
 
 def build(S):
@@ -319,7 +374,6 @@ def build(S):
     ink = {"shadow": (1.3, 1.6, 52)}
     all7 = lambda w, h, t, gap: list(seg_polys(w, h, t, gap, SLANT).values())
     big = segs(BIG_W, BIG_H, BIG_T, 0.8, **ink)
-    sec = segs(19, 37, 3.6, 0.5, shadow=(0.9, 1.1, 48))
     dat = segs(13, 24, 2.9, 0.4, shadow=(0.8, 1.0, 45))
     mini = segs(9, 15, 2.0, 0.3, shadow=(0.6, 0.8, 40))
 
@@ -330,7 +384,6 @@ def build(S):
         fonts.append(xml)
         return name, h, pad
 
-    f_sec = make_font("qsec", sec, SEC_X[1] - SEC_X[0])
     f_dat = make_font("qdat", dat, 18)
     f_mini = make_font("qmini", mini, 13)
     hour = "([IS_24_HOUR_MODE] ? [HOUR_0_23] : [HOUR_1_12])"
@@ -342,18 +395,17 @@ def build(S):
     colon = [[(x + (BIG_H / 2 - y) * SLANT, y + TIME_Y) for x, y in
               ((COLON_X, cy - 4), (COLON_X + 7.4, cy - 4), (COLON_X + 7.4, cy + 4), (COLON_X, cy + 4))] for cy in (26, 58)]
     g3 = [p for x in TX[1:] for p in offs(all7(BIG_W, BIG_H, BIG_T, 0.8), x, TIME_Y)]
-    g3 += [p for x in SEC_X for p in offs(all7(19, 37, 3.6, 0.5), x, SEC_Y)] + colon
+    g3 += colon
     whole("ghost_time", g3, INK, out=time, **ghost)
     whole("ghost_tens", offs(all7(BIG_W, BIG_H, BIG_T, 0.8), TX[0], TIME_Y), INK, f"{hour} >= 10", out=time, **ghost)
     digit(time, "big", big, TX[0], TIME_Y, tens_h, f"{hour} >= 10")
     for x, d in zip(TX[1:], (ones_h, tens_m, ones_m)):
         digit(time, "big", big, x, TIME_Y, d)
     whole("colon", colon, INK, "([SECOND] % 2) == 0", out=time, **ink)
-    time.append(number(f_sec, px(SEC_X[0]), px(SEC_Y), px(SEC_X[1] - SEC_X[0]), "%d%d", ["floor([SECOND] / 10)", "[SECOND] % 10"], cfg(INK)))
     pitch = TX[1] - TX[0]
     # centre the lit figures (a 1 only lights the right side of its cell)
-    slide = (f"({hour} < 10) ? (({hour} == 1) ? {-px(pitch / 2 + 13)} : {-px(pitch / 2)}) : "
-             f"((floor({hour} / 10) == 1) ? {-px(12)} : 0)")
+    slide = (f"({hour} < 10) ? (({hour} == 1) ? {-px(pitch / 2 + 18)} : {-px(pitch / 2)}) : "
+             f"((floor({hour} / 10) == 1) ? {-px(18)} : 0)")
 
     # top row: day in 14 segments and date, centred; AM/PM or 24H at the left
     TOP = 151
@@ -368,6 +420,9 @@ def build(S):
         whole(f"day{i}", alpha_polys(name, day_x, TOP, 13, 24, 2.9, 18), INK, cond, out=top_row, shadow=(0.8, 1.0, 45))
     top_row.append(number(f_dat, px(num_x), px(TOP), px(18), "%d", ["[DAY]"], cfg(INK)))
     top_slide = f"([DAY] >= 10) ? {px(3)} : {px(12)}"
+    sec_ghost = [p for x in SEC_X for p in offs(all7(13, 24, 2.9, 0.4), x, TOP)]
+    whole("ghost_sec", sec_ghost, INK, shadow=None, alpha=14)
+    live.append(number(f_dat, px(SEC_X[0]), px(TOP), px(18), "%d%d", ["floor([SECOND] / 10)", "[SECOND] % 10"], cfg(INK)))
     am = alpha_polys("AM", 82, 155.5, 11.25, 16, 2.4, 14.5)
     whole("am", am, INK, "[IS_24_HOUR_MODE] ? 0 : ([HOUR_0_23] < 12)", shadow=None)
     whole("pm", alpha_polys("PM", 82, 155.5, 11.25, 16, 2.4, 14.5), INK, "[IS_24_HOUR_MODE] ? 0 : ([HOUR_0_23] >= 12)", shadow=None)
@@ -396,23 +451,16 @@ def build(S):
     batt.append(number(f_mini, px(nx), px(BY - 1), px(13), "%d", [b], cfg(INK), digits=3))
     bslide = f"({b} >= 100) ? 0 : (({b} >= 10) ? {px(6.5)} : {px(13)})"
 
-    # ---- always-on: same layout, hairline outlines of the same segments, dim warm grey
-    dim = (150, 142, 122)
-    lines = {"shadow": None, "ink": dim}
-    athin = segs(BIG_W, BIG_H, 3.6, 1.2, **lines)
-    dim_c = "#ff968e7a"
+    # ---- always-on: the same figures in the same places, glowing on the dark LCD
+    night = {n: _glow(s, [p]) for n, p in seg_polys(BIG_W, BIG_H, BIG_T, 0.8, SLANT).items()}
     atime = []
     for i, (x, d) in enumerate(zip(TX, (tens_h, ones_h, tens_m, ones_m))):
-        digit(atime, "athin", athin, x, TIME_Y, d, f"{hour} >= 10" if i == 0 else None, None)
-    whole("acolon", colon, out=atime, **lines)
-    atop = [number(f_dat, px(num_x), px(TOP), px(18), "%d", ["[DAY]"], dim_c)]
+        digit(atime, "night", night, x, TIME_Y, d, f"{hour} >= 10" if i == 0 else None, NIGHT)
+    add(atime, "colon_night", _glow(s, colon), 0, 0, NIGHT)
+    atop = [number(f_dat, px(num_x), px(TOP), px(18), "%d", ["[DAY]"], cfg(NIGHT))]
     for i, name in enumerate(DAYS):
-        atop.insert(0, next(p for p in top_row if f'resource="day{i}"' in p).replace(f' tintColor="{cfg(INK)}"', f' tintColor="{dim_c}"'))
-    amb.append(sliding("atop", S, top_slide, atop))
-    k = 4
-    lay = Image.new("L", (S * k, S * k), 0)
-    ImageDraw.Draw(lay).rounded_rectangle([v * s * k for v in PANEL], radius=30 * s * k, outline=105, width=round(1.4 * s * k))
-    imgs["aframe"] = tint(lay.resize((S, S), Image.LANCZOS), (190, 170, 130))
+        atop.insert(0, next(p for p in top_row if f'resource="day{i}"' in p).replace(f' tintColor="{cfg(INK)}"', f' tintColor="{cfg(NIGHT)}"'))
+    amb.append(f'<Group name="adate" x="0" y="0" width="{S}" height="{S}" alpha="165">{sliding("atop", S, top_slide, atop)}</Group>')
 
     # ---- static art
     plate, bez, glint, hw, words = case_art(S)
@@ -420,6 +468,7 @@ def build(S):
     frame, panel, top = lcd_art(S)
     imgs.update(plate=plate, bezel=bez, glint=glint, hw=hw, words=words, glass=gl, shade=shade, stripe1=stripe1,
                 stripe2=stripe2, frame=frame, panel=panel, top=top)
+    imgs.update(night_art(S, plate, bez, glint, hw, stripe1, stripe2))
 
     def layer(key, idx=None, inner=None):
         x0, y0, x1, y1 = imgs[key].getbbox()
@@ -432,10 +481,8 @@ def build(S):
              layer("hw"), layer("words", ENGRAVE), layer("glass", GLASS), layer("shade"), layer("stripe1", STRIPE1),
              layer("stripe2", STRIPE2), layer("frame"), layer("panel", LCD_C)]
     active = under + live + [sliding("top", S, top_slide, top_row), sliding("time", S, slide, time), sliding("battery", S, bslide, batt), layer("top")]
-    # always-on has no ghosts or seconds: centre the lit strokes themselves (a 1 only has its right side)
-    aslide = (f"({hour} < 10) ? (({hour} == 1) ? {-px(12)} : {px(6)}) : "
-              f"((floor({hour} / 10) == 1) ? {px(13)} : {px(31)})")
-    ambient = [layer("aframe")] + amb + [sliding("atime", S, aslide, atime)]
+    ambient = [layer("ncase", NCASE), layer("nshade"), layer("nstripe1", STRIPE1), layer("nstripe2", STRIPE2),
+               layer("nframe")] + amb + [sliding("atime", S, slide, atime)]
     scene = "\n    ".join([group("active", S, active, "active"), group("ambient", S, ambient, "ambient")])
     configs, strings = theme_config(THEMES, label="Colour")
     used = scene + "".join(fonts)

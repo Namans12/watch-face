@@ -171,7 +171,8 @@ def hill(pen, curve, col, bottom=438):
     pen.poly(pts + [(pts[-1][0], bottom), (pts[0][0], bottom)], hexrgb(col))
 
 
-def village(S, key):
+def village(S, key, parts=False):
+    """The scene for one time of day; `parts` gives (houses layer, window shapes) without sky or ridges."""
     t = SKIES[key]
     s = S / 438
     col = Image.new("RGB", (1, S))
@@ -240,6 +241,8 @@ def village(S, key):
     village_im = p.done()
     im.alpha_composite(village_im)
     halo = lights.done()
+    if parts:
+        return village_im, halo
     for radius, gain in ((9, 1.1), (3, 0.7)):
         a = halo.getchannel("A").filter(ImageFilter.GaussianBlur(radius * s)).point(lambda v: min(255, int(v * gain * t["halo"])))
         im.alpha_composite(tint(a, (255, 170, 72)))
@@ -359,7 +362,7 @@ def digit_images(S):
     cap_h = b - t
     pad_top, pad_bot = round(12 * s * K), round(9 * s * K)
     Hh = math.ceil((cap_h + pad_top + pad_bot) / K)
-    lit, dim, widths = {}, {}, {}
+    lit, widths = {}, {}
     for ch in "0123456789:":
         adv = f.getlength(ch)
         w = math.ceil((adv + 3.5 * s * K) / K) if ch != ":" else math.ceil((adv - 2 * s * K) / K)
@@ -426,15 +429,8 @@ def digit_images(S):
         g.alpha_composite(tint(ImageChops.multiply(top, snow), (253, 254, 255)))
         lit[ch] = g.resize((w, Hh), Image.LANCZOS)
 
-        # always-on: a fine outline of the same numeral with its snow line
-        edge = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(2 * round(1.3 * s * K) + 1)))
-        a = Image.new("RGBA", (W, HH), (0, 0, 0, 0))
-        a.alpha_composite(tint(edge, (176, 170, 180)))
-        sedge = ImageChops.subtract(snow, snow.filter(ImageFilter.MinFilter(2 * round(1.2 * s * K) + 1)))
-        a.alpha_composite(tint(ImageChops.multiply(sedge, ImageChops.invert(m)), (132, 148, 176)))
-        dim[ch] = a.resize((w, Hh), Image.LANCZOS)
     top = pad_top / K
-    return lit, dim, widths, Hh, top, top + cap_h / K
+    return lit, widths, Hh, top, top + cap_h / K
 
 
 def bmfont(name, glyphs):
@@ -504,29 +500,93 @@ def flakes(S, width, count, r0, r1, alpha, blur, seed):
     return tint(tile, (250, 252, 255))
 
 
-def aod_scene(S):
-    """Black, with the village as a few fine lines under the outlined time."""
-    p = Pen(S)
-    ink = (84, 96, 128)
+def pool(S, cx, cy, rx, ry, gain=1.0):
+    """A smooth elliptical field (L, 438 units) that reaches zero at its edge."""
+    n = S // 3
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            r = math.hypot(((x + 0.5) / n * 438 - cx) / rx, ((y + 0.5) / n * 438 - cy) / ry)
+            if r < 1:
+                px[x, y] = round(255 * min(1.0, (1 - r * r) * gain))
+    return m.resize((S, S), Image.BICUBIC)
 
-    def ln(pts, w=1.3, col=ink):
-        p.line(pts, col, w)
-    for x, base, w, wall, roof in ((57, 323, 66, 36, 32), (316, 323, 66, 35, 33), (118, 309, 52, 29, 27), (268, 309, 54, 30, 28)):
-        top = base - wall
-        ln([(x - 6, top + 2), (x + w / 2, top - roof), (x + w + 6, top + 2)])
-        ln([(x, top + 3), (x, base)])
-        ln([(x + w, top + 3), (x + w, base)])
-        p.rect(x + w * 0.2, top + 10, x + w * 0.2 + 7, top + 19, (160, 122, 62))
-    ln([(207, 281), (207, 236), (219, 200), (231, 236), (231, 281)])
-    ln([(219, 188), (219, 200)])
-    p.rect(215, 246, 223, 258, (160, 122, 62))
-    for cx, base, h, w in ((34, 310, 76, 40), (406, 308, 80, 42), (148, 326, 46, 28), (292, 327, 44, 26)):
-        ln(bez((cx, base - h), (cx - w * 0.2, base - h * 0.4), (cx - w / 2, base)) + [(cx + w / 2, base)]
-           + bez((cx + w / 2, base), (cx + w * 0.2, base - h * 0.4), (cx, base - h)))
-    ln([(x, base_top(x)) for x in range(24, 416, 8)], 1.4, (128, 100, 52))
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    out.alpha_composite(p.done())
-    return out.convert("RGB")
+
+def aod_scene(S):
+    """The village asleep inside the glass: moonlit roof snow, warm windows, a few flakes, the glint on the globe
+    and a faint brass foot, all falling to true black."""
+    s = S / 438
+    houses, shapes = village(S, "night", parts=True)
+    alpha = houses.getchannel("A")
+    rgb = Image.composite(houses.convert("RGB"), Image.new("RGB", (S, S), (0, 0, 0)), alpha)
+    # moonlight finds the snow first: a steep curve keeps walls and pines deep and the snow readable
+    snowlit = rgb.point([round(255 * (v / 255) ** 2.6 * 0.25) for v in range(256)] * 3)
+    body = ImageChops.lighter(snowlit, rgb.point([round(v * 0.12) for v in range(256)] * 3))
+    # roofs and pines keep the light; the open ground and the sides fade out
+    roofs = pool(S, 219, 258, 205, 86, 2.0)
+    out = ImageChops.multiply(body, Image.merge("RGB", [roofs] * 3))
+    # warm windows, each a whole lit pane with a small glow round it
+    core = shapes.getchannel("A")
+    warm = Image.composite(rgb.point([round(v * 0.74) for v in range(256)] * 3), out, core)
+    bloom = core.filter(ImageFilter.GaussianBlur(5 * s)).point(lambda v: v * 22 // 100)
+    out = ImageChops.add(warm, Image.composite(Image.new("RGB", (S, S), (150, 86, 30)), Image.new("RGB", (S, S)), bloom))
+
+    # the brass foot, just catching the light at its collar
+    brass = plinth(S)
+    face = Image.composite(brass.convert("RGB"), Image.new("RGB", (S, S)), brass.getchannel("A"))
+    face = face.point([round(v * 0.085) for v in range(256)] * 3)
+    face = ImageChops.multiply(face, Image.merge("RGB", [pool(S, 219, 338, 185, 34, 1.5)] * 3))
+    out = ImageChops.lighter(out, face)
+
+    # soft snow in the air, clear of the numerals
+    n = Image.new("L", (S * K, S * K), 0)
+    d = ImageDraw.Draw(n)
+    q = s * K
+    for x, y, r, a in ((96, 62, 2.0, 120), (160, 46, 1.4, 90), (236, 66, 2.4, 140), (300, 44, 1.5, 100), (352, 70, 2.1, 110),
+                       (196, 30, 1.6, 90), (268, 24, 1.2, 80), (64, 182, 2.2, 100), (112, 210, 1.5, 90), (170, 196, 2.0, 120),
+                       (276, 206, 1.7, 100), (338, 188, 2.3, 120), (374, 176, 2.0, 100), (140, 250, 1.3, 80), (318, 244, 1.5, 90),
+                       (246, 186, 1.2, 80)):
+        d.ellipse([(x - r) * q, (y - r) * q, (x + r) * q, (y + r) * q], fill=a)
+    n = n.resize((S, S), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.5 * s))
+    out = ImageChops.lighter(out, Image.composite(Image.new("RGB", (S, S), (190, 208, 240)), Image.new("RGB", (S, S)), n))
+
+    # the glass: only the soft crescent upper left, tapering to nothing at both ends
+    g = Image.new("L", (S, S), 0)
+    for r, width, a0, a1, a, blur in ((204, 11, 178, 258, 32, 2.6), (205, 4.0, 200, 242, 80, 0.9)):
+        m = Image.new("L", (S * K, S * K), 0)
+        d = ImageDraw.Draw(m)
+        for i in range(301):
+            u = i / 300
+            t = math.radians(a0 + (a1 - a0) * u)
+            w = width * math.sin(math.pi * u) ** 0.9 * q / 2
+            x, y = S * K / 2 + r * q * math.cos(t), S * K / 2 + r * q * math.sin(t)
+            if w > 0.4:
+                d.ellipse([x - w, y - w, x + w, y + w], fill=round(a * math.sin(math.pi * u) ** 0.6))
+        g = ImageChops.lighter(g, m.resize((S, S), Image.LANCZOS).filter(ImageFilter.GaussianBlur(blur * s)))
+    out = ImageChops.lighter(out, Image.composite(Image.new("RGB", (S, S), (176, 206, 250)), Image.new("RGB", (S, S)), g))
+    # end the smooth light in true black without an edge
+    rnd = random.Random(9)
+    noise = Image.frombytes("L", (S, S), rnd.randbytes(S * S)).point(lambda v: v * 3 // 256)
+    out = ImageChops.add(out, Image.merge("RGB", [noise] * 3))
+    return out.point([max(0, v - 7) for v in range(256)] * 3)
+
+
+def moonlit(glyph, top, bottom):
+    """The lit numeral turned down as a whole: same rim and snow, the cranberry enamel lit from above."""
+    rgb = glyph.convert("RGB")
+    w, h = rgb.size
+    fall = Image.new("L", (1, h))
+    for y in range(h):
+        t = max(0.0, min(1.0, (y - top) / (bottom - top)))
+        fall.putpixel((0, y), round(255 * (0.61 - 0.42 * t)))
+    enamel = ImageChops.multiply(rgb, Image.merge("RGB", [fall.resize((w, h))] * 3))
+    frost = rgb.point([round(v * 0.66) for v in range(256)] * 3)
+    r, g, _ = rgb.split()
+    red = ImageChops.subtract(r, g).point(lambda v: min(255, v * 2))
+    out = Image.composite(enamel, frost, red).convert("RGBA")
+    out.putalpha(glyph.getchannel("A"))
+    return out
 
 
 def build(S):
@@ -536,13 +596,13 @@ def build(S):
     imgs["plinth"] = plinth(S)
     imgs["aod"] = aod_scene(S)
 
-    lit, dim, widths, dh, dtop, dbot = digit_images(S)
+    lit, widths, dh, dtop, dbot = digit_images(S)
     fonts = []
-    for nm, glyphs in (("sgt", lit), ("sga", dim)):
+    for nm, glyphs in (("sgt", lit), ("sga", {c: moonlit(g, dtop, dbot) for c, g in lit.items()})):
         g, xml = bmfont(nm, glyphs)
         imgs.update(g)
         fonts.append(xml)
-    for nm, fill, light in (("sge", "#3a2408", ((255, 238, 190), 200)), ("sgd", "#8d8272", None)):
+    for nm, fill, light in (("sge", "#3a2408", ((255, 238, 190), 200)), ("sgd", "#a89a80", None)):
         g, xml, eh = engraved_font(S, nm, fill, light)
         imgs.update(g)
         fonts.append(xml)
@@ -585,9 +645,9 @@ def build(S):
 
     ey = round((BASE_TOP + 25) * s - eh / 2)
 
-    def engraving(fam):
-        return text(round(90 * s), ey, S - 2 * round(90 * s), eh, "%s %s %s  ·  $ %s%%",
-                    ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]", "[BATTERY_PERCENT]"], size=eh, family=fam, bitmap=True)
+    def engraving(fam, extra="  ·  $ %s%%", more=("[BATTERY_PERCENT]",)):
+        return text(round(90 * s), ey, S - 2 * round(90 * s), eh, "%s %s %s" + extra,
+                    ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]", *more], size=eh, family=fam, bitmap=True)
 
     scene = "\n    ".join([
         group("active", S, [
@@ -598,7 +658,7 @@ def build(S):
             full_image("glass", S), full_image("plinth", S),
             engraving("sge"),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), clock("sga"), engraving("sgd")], "ambient"),
+        group("ambient", S, [full_image("aod", S), clock("sga"), engraving("sgd", "", ())], "ambient"),
     ])
 
     # picker thumbnail

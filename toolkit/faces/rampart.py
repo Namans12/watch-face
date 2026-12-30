@@ -1,7 +1,10 @@
 """Rampart: a rugged shock-proof digital. A thick moulded resin case with bumper pads, grip cuts and
 four hex screws surrounds a recessed octagonal LCD: chamfered seven-segment time with ghost segments and
 a faint cast shadow, dot-matrix day and date, a 60-segment seconds counter, and battery, step and
-heart-rate cells. Colourways: Black, Stealth (negative LCD), Safety Orange and Sand.
+heart-rate cells. Running seconds sit in their own small window above the LCD, so HH:MM is centred by its
+lit ink for every hour. Always-on is the same watch with the lights turned down: the case catches a soft light
+from the upper left and the same digits glow on a dark LCD. Colourways: Black, Stealth (negative LCD),
+Safety Orange and Sand.
 
 Every live element is a tinted bitmap switched by an expression (no fonts), so the segments sit exactly
 where their ghosts are on the watch."""
@@ -12,19 +15,19 @@ from faces.lib import *
 NAME = "Rampart"
 CLOCK = "DIGITAL"
 
-# resin, LCD panel, LCD ink, dial plate, accent, moulded paint
+# resin, LCD panel, LCD ink, dial plate, accent, moulded paint, always-on digits, always-on case light
 THEMES = [
-    ("Black", ["#36383c", "#bac5a7", "#10160f", "#17181b", "#e0582c", "#d8d8d2"]),
-    ("Stealth", ["#2b2d30", "#1d2224", "#d3e8dd", "#111213", "#5e696d", "#868f93"]),
-    ("Safety Orange", ["#f26a18", "#bfc8ac", "#12170f", "#1a1a1c", "#f57b22", "#231005"]),
-    ("Sand", ["#bfa985", "#bdc2a8", "#17170f", "#2b271f", "#cdb387", "#2e2517"]),
+    ("Black", ["#36383c", "#bac5a7", "#10160f", "#17181b", "#e0582c", "#d8d8d2", "#b9d9b0", "#8d98a6"]),
+    ("Stealth", ["#2b2d30", "#1d2224", "#d3e8dd", "#111213", "#5e696d", "#868f93", "#cfeee2", "#7c8b92"]),
+    ("Safety Orange", ["#f26a18", "#bfc8ac", "#12170f", "#1a1a1c", "#f57b22", "#231005", "#ffc27a", "#e0691a"]),
+    ("Sand", ["#bfa985", "#bdc2a8", "#17170f", "#2b271f", "#cdb387", "#2e2517", "#e8d6a8", "#b39a6c"]),
 ]
-BEZEL, PANEL, INK, PLATE, ACCENT, PAINT = range(6)
+BEZEL, PANEL, INK, PLATE, ACCENT, PAINT, NIGHT, NCASE = range(8)
 
 LCD = (67, 87, 371, 351)  # in 438 px units
 CHAMFER = 40
 SLANT = 0.065
-AOD_INK = (132, 148, 134)
+WINDOW = (189, 41, 249, 73)  # seconds window above the LCD
 
 GLYPHS = {
     "A": "01110 10001 10001 11111 10001 10001 10001", "B": "11110 10001 10001 11110 10001 10001 11110",
@@ -244,8 +247,7 @@ def case_art(S):
     H = cut(wells, 100, 0.7)
 
     words = blank()
-    for text, size, r, a, flip, sp in (("WATER RESIST", 11.5, 203.2, 0, False, 1.6), ("RUGGED", 11.5, 203.2, 180, True, 2.0),
-                                       ("LIGHT", 11.5, 203.5, 72, False, 1.0), ("START", 11.5, 203.5, 108, True, 1.0),
+    for text, size, r, a, flip, sp in (("WATER RESIST", 11.5, 203.2, 0, False, 1.6), ("LIGHT", 11.5, 203.5, 72, False, 1.0), ("START", 11.5, 203.5, 108, True, 1.0),
                                        ("MODE", 11.5, 203.5, 252, True, 1.0), ("RESET", 11.5, 203.5, 288, False, 1.0)):
         _arc_text(words, s, k, text, size, r, a, flip, sp)
     H = ImageChops.add(H, blur(words, 0.45).point(lambda v: v * 34 // 255))
@@ -315,28 +317,8 @@ def plate_art(S):
     ch = CHAMFER * s
     accent = ImageChops.subtract(_poly_mask(S, _oct(box, ch, 13 * s)), _poly_mask(S, _oct(box, ch, 11 * s)))
     d = ImageDraw.Draw(accent)
-    for y in (56, 382):  # break the line for the printed words
-        d.rectangle([c - 66 * s, (y - 20) * s, c + 66 * s, (y + 20) * s], fill=0)
-    k = 4
-    lay = Image.new("L", (S * k, S * k), 0)
-    d = ImageDraw.Draw(lay)
-
-    def spaced(text, y, size, sp, wght=700):
-        f = font("SpaceGrotesk", size * s * k, wght=wght)
-        ws = [f.getlength(ch_) for ch_ in text]
-        x = c * k - (sum(ws) + sp * s * k * (len(text) - 1)) / 2
-        for ch_, w in zip(text, ws):
-            d.text((x, y * s * k), ch_, font=f, fill=255, anchor="lm")
-            x += w + sp * s * k
-    spaced("ALL TERRAIN", 56.5, 14, 2.6)
-    spaced("DIGITAL", 381.5, 13, 4.2)
-    for sx in (-1, 1):
-        for y, wdt in ((56.5, 71), (381.5, 45)):
-            x = c * k + sx * wdt * s * k
-            h = 4 * s * k
-            d.polygon([(x, y * s * k - h), (x + sx * 9 * s * k, y * s * k), (x, y * s * k + h)], fill=255)
-    legend = lay.resize((S, S), Image.LANCZOS)
-    return plate, tint(accent, (255, 255, 255)), tint(legend, (255, 255, 255))
+    d.rectangle([c - 36 * s, 36 * s, c + 36 * s, 77 * s], fill=0)  # make way for the seconds window
+    return plate, tint(accent, (255, 255, 255))
 
 
 def lcd_art(S):
@@ -361,7 +343,10 @@ def lcd_art(S):
         else:
             frame.alpha_composite(tint(_scale_a(ImageChops.subtract(m, ImageChops.offset(m, -t, -t)), lo / 255), (255, 255, 255)))
 
-    pm = _poly_mask(S, _oct(box, ch))
+    wb = [v * s for v in WINDOW]
+    for e, col in ((4, (74, 77, 82)), (3, (30, 31, 34)), (1.4, (8, 9, 10))):
+        frame.alpha_composite(tint(_poly_mask(S, _oct(wb, 8 * s, e * s)), col))
+    pm = ImageChops.lighter(_poly_mask(S, _oct(box, ch)), _poly_mask(S, _oct(wb, 8 * s)))
     g = field(S, lambda x, y: (250 - 50 * max(0.0, min(1.0, ((x - box[0]) * 0.45 + (y - box[1]) * 0.9) / (300 * s))),) * 3,
               dither=1.5).convert("L")
     g = ImageChops.add(g, Image.effect_noise((S, S), 9), 1.0, -128)
@@ -394,11 +379,41 @@ def lcd_art(S):
         x = cx - dot_width(len(text), pitch, dot) / 2
         for p in dot_polys(text, pitch, dot):
             d.polygon([((x + px) * q, (y + py) * q) for px, py in p], fill=235)
-    word("BATT %", 119, 270)
-    word("STEPS", 219, 270)
-    word("BPM", 319, 270)
+    word("BATT %", 119, 274)
+    word("STEPS", 219, 274)
+    word("BPM", 319, 274)
     printed = tint(lay.resize((S, S), Image.LANCZOS), (255, 255, 255))
     return frame, panel, glass, printed
+
+
+def night_art(S, resin, gloss, frame, hardware):
+    """Always-on case: (greyscale light to be tinted, untinted LCD surround and screws)."""
+    s = S / 438
+    # light from the upper left, falling away to true black well before the lower right
+    key = field(S, lambda x, y: (round(255 * max(0.0, min(1.0, 1.2 - (0.55 * x + 1.45 * y) / (0.92 * S)))),) * 3, dither=0).convert("L")
+    soft = lights_down(resin, level=0.3, black=0.62, sat=0).convert("L")
+    glint = gloss.getchannel("A").point(lambda v: min(255, int(v * 1.35)))
+    lum = ImageChops.multiply(ImageChops.lighter(soft, glint), resin.getchannel("A"))
+    lum = ImageChops.multiply(lum, key)
+    fill = ImageChops.multiply(gloss.getchannel("A"), resin.getchannel("A")).point(lambda v: v * 55 // 255)  # bounce light on the far rim
+    lum = ImageChops.lighter(lum, fill).point(lambda v: 0 if v < 12 else v)
+    case = tint(lum, (255, 255, 255))
+    metal = lights_down(frame, level=0.22, black=0.12)  # the glass surround: barely there
+    metal.alpha_composite(lights_down(hardware, level=0.55, black=0.25, sat=0.4))  # screws
+    rgb = metal.convert("RGB").point(lambda v: 0 if v < 9 else v)
+    out = rgb.convert("RGBA")
+    out.putalpha(ImageChops.multiply(metal.getchannel("A"), rgb.convert("L").point(lambda v: 255 if v else 0)))
+    return case, out
+
+
+def _glow(s, polys):
+    """A lit segment at night: solid white with a close soft halo (tinted live)."""
+    im, dx, dy = _sprite(s, polys, shadow=None)
+    pad = round(6 * s)
+    big = Image.new("L", (im.width + 2 * pad, im.height + 2 * pad), 0)
+    big.paste(im.getchannel("A"), (pad, pad))
+    halo = big.filter(ImageFilter.GaussianBlur(1.9 * s)).point(lambda v: v * 55 // 255)
+    return tint(ImageChops.lighter(big, halo), (255, 255, 255)), dx - pad, dy - pad
 
 
 # ---------------------------------------------------------------- live layout
@@ -424,7 +439,7 @@ def build(S):
     big = make(51, 100, 11.5, 0.9)
     sec = make(21, 42, 5.2, 0.6, shadow=(1.1, 1.4, 55))
     mini = make(15, 28, 3.8, 0.45, shadow=(0.9, 1.1, 50))
-    thin = {n: _sprite(s, [p], shadow=None, ink=AOD_INK) for n, p in seg_polys(52, 100, 5.0, 1.4).items()}
+    night = {n: _glow(s, [p]) for n, p in seg_polys(51, 100, 11.5, 0.9).items()}
     ghosts = {name: {n: _sprite(s, [p], shadow=None, alpha=a) for n, p in seg_polys(*dim).items()}
               for name, dim, a in (("big", (51, 100, 11.5, 0.9), 22), ("sec", (21, 42, 5.2, 0.6), 24), ("mini", (15, 28, 3.8, 0.45), 26))}
 
@@ -438,7 +453,7 @@ def build(S):
             if mode in cells:  # a ghost that travels with its number
                 gi, dx, dy = ghosts[kind][n]
                 add(f"{kind}_ghost_{n}", (gi, dx, dy), ox, oy, idx, shown, mode)
-            elif mode == "active":
+            elif mode == "active" and kind != "big":
                 gi, dx, dy = ghosts[kind][n]
                 ghost.alpha_composite(gi, (ox + dx, oy + dy))
             add(f"{kind}_{n}", sp, ox, oy, idx, cond, mode)
@@ -453,19 +468,23 @@ def build(S):
     hour = "([IS_24_HOUR_MODE] ? [HOUR_0_23] : [HOUR_1_12])"
     tens_h, ones_h = f"floor({hour} / 10)", f"({hour} % 10)"
     tens_m, ones_m = "floor([MINUTE] / 10)", "([MINUTE] % 10)"
-    bx = (75, 133, 202, 260)
-    ax_ = (99, 158, 228, 287)  # always-on: colon on the centre line
-    for x, a_x, d, vis in zip(bx, ax_, (tens_h, ones_h, tens_m, ones_m), (f"{hour} >= 10", None, None, None)):
-        digit("big", big, x, 132, d, vis)
-        digit("thin", thin, a_x, 189, d, vis, idx=None, mode="atime")
-    colon = _sprite(s, [[(x + (18 - y) * SLANT, y) for x, y in _rect(0, cy, 10, cy + 11)] for cy in (-4, 30)])
-    add("colon", colon, px(188), px(167))
-    aod_colon = _sprite(s, [_rect(2, cy, 8, cy + 6) for cy in (-2, 33)], shadow=None, ink=AOD_INK)
-    add("colon_aod", aod_colon, px(214), px(224), None, mode="atime")
+    bx = (101, 159, 228, 286)  # 101..337: centred on 219
+    tens_lit = f"{hour} >= 10"
+    # big ghosts travel with the figures (the tens cell only exists for two-digit hours)
+    all7 = list(seg_polys(51, 100, 11.5, 0.9).values())
+    add("ghost_tens", _sprite(s, all7, shadow=None, alpha=22), px(bx[0]), px(132), INK, tens_lit, "time")
+    for i, x in enumerate(bx[1:]):
+        add("ghost_digit", _sprite(s, all7, shadow=None, alpha=22), px(x), px(132), INK, None, "time")
+    for x, d, vis in zip(bx, (tens_h, ones_h, tens_m, ones_m), (tens_lit, None, None, None)):
+        digit("big", big, x, 132, d, vis, mode="time")
+        digit("night", night, x, 132, d, vis, idx=NIGHT, mode="atime")
+    colon_polys = [[(x + (18 - y) * SLANT, y) for x, y in _rect(0, cy, 10, cy + 11)] for cy in (-4, 30)]
+    add("colon", _sprite(s, colon_polys), px(214), px(167), mode="time")
+    add("colon_night", _glow(s, colon_polys), px(214), px(167), NIGHT, mode="atime")
 
-    # seconds, bottom-aligned with the time
-    for x, d in ((318, "floor([SECOND] / 10)"), (343, "([SECOND] % 10)")):
-        digit("sec", sec, x, 190, d)
+    # seconds in their own window above the LCD
+    for x, d in ((202, "floor([SECOND] / 10)"), (221, "([SECOND] % 10)")):
+        digit("mini", mini, x, 43, d)
 
     def words(key, text, x, y, pitch, dot, idx=INK, cond=None, mode="active", **kw):
         add(key, _sprite(s, dot_polys(text, pitch, dot), **kw), px(x), px(y), idx, cond, mode)
@@ -478,11 +497,11 @@ def build(S):
 
     # 12/24 h indicators
     dm = {"shadow": (1.0, 1.2, 50)}
-    ghost_cells(320, 136, 3, 2, 1.75)
-    ghost_cells(320, 156, 3, 2, 1.75)
-    words("am", "AM", 320, 136, 2, 1.75, cond=("[HOUR_0_23] < 12", "12h"), **dm)
-    words("pm", "PM", 320, 136, 2, 1.75, cond=("[HOUR_0_23] >= 12", "12h"), **dm)
-    words("h24", "24H", 320, 156, 2, 1.75, cond="[IS_24_HOUR_MODE]", **dm)
+    ghost_cells(75, 136, 3, 1.6, 1.45)
+    ghost_cells(75, 156, 3, 1.6, 1.45)
+    words("am", "AM", 75, 136, 1.6, 1.45, cond=("[HOUR_0_23] < 12", "12h"), **dm)
+    words("pm", "PM", 75, 136, 1.6, 1.45, cond=("[HOUR_0_23] >= 12", "12h"), **dm)
+    words("h24", "24H", 75, 156, 1.6, 1.45, cond="[IS_24_HOUR_MODE]", **dm)
 
     # day and date in dot matrix
     pitch, dot, dy_ = 3, 2.6, 96
@@ -492,24 +511,17 @@ def build(S):
     ghost_cells(mon_x, dy_, 3, pitch, dot)
     ghost_cells(num_x, dy_, 2, pitch, dot)
     for i, name in enumerate(DAYS):
-        words(f"day{i}", name, day_x, dy_, pitch, dot, cond=f"[DAY_OF_WEEK] == {i + 1}")
+        for mode, idx in (("active", INK), ("adate", NIGHT)):
+            words(f"day{i}", name, day_x, dy_, pitch, dot, idx, f"[DAY_OF_WEEK] == {i + 1}", mode)
     for i, name in enumerate(MONTHS):
-        words(f"mon{i}", name, mon_x, dy_, pitch, dot, cond=f"[MONTH] == {i + 1}")
+        for mode, idx in (("active", INK), ("adate", NIGHT)):
+            words(f"mon{i}", name, mon_x, dy_, pitch, dot, idx, f"[MONTH] == {i + 1}", mode)
     for pos, expr in ((0, "floor([DAY] / 10)"), (1, "([DAY] % 10)")):
         for n in range(10):
             if pos == 0 and n > 3:
                 continue
-            words(f"num{n}", str(n), num_x + pos * 6 * pitch, dy_, pitch, dot, cond=f"{expr} == {n}")
-    # ambient date, dim
-    ax = {"shadow": None, "ink": AOD_INK, "alpha": 180}
-    for i, name in enumerate(DAYS):
-        words(f"aday{i}", name, 175.5, 150, 2.5, 2.0, None, f"[DAY_OF_WEEK] == {i + 1}", "ambient", **ax)
-    for pos, expr in ((0, "floor([DAY] / 10)"), (1, "([DAY] % 10)")):
-        for n in range(10):
-            if pos == 0 and n > 3:
-                continue
-            words(f"anum{n}", str(n), 175.5 + (4 + pos) * 15, 150, 2.5, 2.0, None, f"{expr} == {n}", "ambient", **ax)
-
+            for mode, idx in (("active", INK), ("adate", NIGHT)):
+                words(f"num{n}", str(n), num_x + pos * 6 * pitch, dy_, pitch, dot, idx, f"{expr} == {n}", mode)
     # sixty-segment seconds counter: every fifth segment stands taller
     tall = _sprite(s, [_rect(0, 0, 3, 13)], shadow=(1.0, 1.2, 50))
     short = _sprite(s, [_rect(0, 0, 3, 9)], shadow=(1.0, 1.2, 50))
@@ -535,48 +547,36 @@ def build(S):
                     extra = f"{value} == 0"
                     if p == 1:
                         shown = f"{value} >= 10 || {value} == 0"
-            digit("mini", mini, x, 290, d, vis, extra=extra, mode=cell_name, shown=shown)
+            digit("mini", mini, x, 297, d, vis, extra=extra, mode=cell_name, shown=shown)
 
     number("bat", 119, 3, bat)
     number("steps", 219, 5, steps)
     number("hr", 319, 3, bpm, zero_dash=True)
 
-    cell = _sprite(s, [_rect(0, 0, 4.6, 8)], shadow=(1.0, 1.2, 50))
-    gcell = _sprite(s, [_rect(0, 0, 4.6, 8)], shadow=None, alpha=30)
-    for i in range(10):
-        for x0, key, cond in ((90, "cell", f"[BATTERY_PERCENT] > {i * 10}"),
-                              (190, "cell", f"[STEP_COUNT] * 10 >= [STEP_GOAL] * {i + 1}")):
-            x = x0 + i * 6
-            add(key, cell, px(x), px(325), INK, cond)
-            ghost.alpha_composite(gcell[0], (px(x) + gcell[1], px(325) + gcell[2]))
-    # heart-rate cell: a static pulse trace under the number
-    k = 4
-    lay = Image.new("L", (S * k, S * k), 0)
-    trace = [(291, 329), (303, 329), (307, 325), (311, 333), (316, 321), (321, 336), (325, 329), (347, 329)]
-    ImageDraw.Draw(lay).line([(x * s * k, y * s * k) for x, y in trace], fill=200, width=round(1.7 * s * k), joint="curve")
-    ghost.alpha_composite(tint(lay.resize((S, S), Image.LANCZOS), (255, 255, 255)))
-
     resin, gloss, paint, hardware = case_art(S)
-    plate, accent, legend = plate_art(S)
+    plate, accent = plate_art(S)
     frame, panel, glass, printed = lcd_art(S)
     printed.alpha_composite(ghost)
     imgs.update(resin=resin, gloss=gloss, paint=paint, hardware=hardware, plate=plate, accent=accent,
-                legend=legend, frame=frame, panel=panel, glass=glass, print=printed)
+                frame=frame, panel=panel, glass=glass, print=printed)
+    ncase, nmetal = night_art(S, resin, gloss, frame, hardware)
+    rules = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for y in (125, 239):
+        ImageDraw.Draw(rules).rectangle([px(76), px(y), px(362), px(y) + max(0, px(1.6) - 1)], fill=(255, 255, 255, 70))
+    imgs.update(ncase=ncase, nmetal=nmetal, nrules=rules)
 
-    accent.alpha_composite(legend)  # same tint: one layer is enough
-    del imgs["legend"]
-
-    def layer(key, idx=None):  # trimmed to its content, so the watch blends fewer pixels
+    def layer(key, idx=None, mode="active"):  # trimmed to its content, so the watch blends fewer pixels
         x0, y0, x1, y1 = imgs[key].getbbox()
         imgs[key] = imgs[key].crop((x0, y0, x1, y1))
-        return ("active", key, x0, y0, x1 - x0, y1 - y0, idx, None)
+        return (mode, key, x0, y0, x1 - x0, y1 - y0, idx, None)
 
     under = [layer("plate", PLATE), layer("accent", ACCENT), layer("frame"),
              layer("panel", PANEL), layer("print", INK)]
     over_ = [layer("glass"), layer("resin", BEZEL), layer("gloss"), layer("paint", PAINT), layer("hardware")]
     def of(mode):
         return [i for i in items if i[0] == mode]
-    stack = under + of("active") + [i for m in cells for i in of(m)] + over_
+    night_under = [layer("ncase", NCASE, "anight"), layer("nmetal", None, "anight"), layer("nrules", NIGHT, "anight")]
+    stack = under + of("active") + of("time") + [i for m in cells for i in of(m)] + over_
 
     def xml(item):
         _, key, x, y, w, h, idx, cond = item
@@ -605,13 +605,16 @@ def build(S):
     active = [xml(i) for i in under + of("active")]
     active += [sliding(f"cell_{m}", shift_expr(v), [xml(i) for i in of(m)]) for m, v in cells.items()]
     active += [xml(i) for i in over_]
-    # Keep the lit figures centred: an empty tens cell costs half a digit pitch, and a leading 1
-    # only lights the right side of its cell.
-    slide_t = (f"({hour} < 10) ? (({hour} == 1) ? {-px(50)} : {-px(30)}) : "
+    # Keep the lit figures centred, the same way lit and at night (no jump on wake): an empty tens
+    # cell costs half a digit pitch, and a leading 1 only lights the right side of its cell.
+    slide_t = (f"({hour} < 10) ? (({hour} == 1) ? {-px(49)} : {-px(29)}) : "
                f"((floor({hour} / 10) == 1) ? {-px(20)} : 0)")
-    aod_time = sliding("aod_time", slide_t, [xml(i) for i in of("atime")])
-    scene = "\n    ".join([group("active", S, active, "active"),
-                           group("ambient", S, [xml(i) for i in of("ambient")] + [aod_time], "ambient")])
+    active.insert(len(under) + len(of("active")), sliding("time", slide_t, [xml(i) for i in of("time")]))
+    night_xml = [xml(i) for i in night_under]
+    night_xml.append(f'<Group name="adate" x="0" y="0" width="{S}" height="{S}" alpha="150">'
+                     + "".join(xml(i) for i in of("adate")) + "</Group>")
+    night_xml.append(sliding("aod_time", slide_t, [xml(i) for i in of("atime")]))
+    scene = "\n    ".join([group("active", S, active, "active"), group("ambient", S, night_xml, "ambient")])
 
     # picker thumbnail: 10:08:32, Sat 26 Dec, default colourway
     env = {"HOUR_0_23": 10, "HOUR_1_12": 10, "MINUTE": 8, "SECOND": 32, "IS_24_HOUR_MODE": False, "DAY_OF_WEEK": 7,
@@ -627,6 +630,8 @@ def build(S):
         return eval(e, {"floor": math.floor, "clamp": lambda v, a, b: max(a, min(b, v))})
 
     slide = {m: -half_pitch * next(n for c_, n in v if c_ is None or holds(c_)) for m, v in cells.items()}
+    hr12 = env["HOUR_1_12"]
+    slide["time"] = px((-49 if hr12 == 1 else -29) if hr12 < 10 else (-20 if hr12 // 10 == 1 else 0))
     cols = THEMES[0][1]
     prev = Image.new("RGBA", (S, S), (0, 0, 0, 255))
     for mode, key, x, y, w, h, idx, cond in stack:

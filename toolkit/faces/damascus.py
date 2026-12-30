@@ -3,7 +3,7 @@ raindrop eyes, the etch in slight relief) inside a file-brushed forged bezel, wi
 heat-coloured bronze markers, broad sword hands, a bevelled date window at three and a slow
 sheen crossing the steel. Steel and bronze, Black and gold, or Heat blue."""
 from faces.lib import *
-from faces.guilloche import shadow, silhouette_shadow, shadow_part, tinted, metal_cap, shadow_second, second_hand
+from faces.guilloche import shadow, silhouette_shadow, shadow_part, tinted, metal_cap, shadow_second, second_hand, night_hand
 
 NAME = "Damascus"
 CLOCK = "ANALOG"
@@ -349,34 +349,55 @@ def _flat_big(size, col, a):
     return im
 
 
-def hand_outline(S, L, w, tail, col):
-    k = 4
-    c = S / 2
-    prof = _hand_pts(S, L, w, tail)
-    ring = [((c + hw) * k, (c - r) * k) for r, hw in prof] + [((c - hw) * k, (c - r) * k) for r, hw in prof][::-1]
-    im, d = canvas(S, k)
-    d.line(ring + ring[:1], fill=col + (255,), width=round(1.4 * k), joint="curve")
-    return down(im, S)
-
-
 def cap(S):
     return metal_cap(S, S * 0.029, [(0, "#3a2a18"), (0.5, "#a9814f"), (1, "#fbe6bd")], rim="#0c0906")
 
 
-def ambient(S):
+def _smooth01(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def night_steel(S, bright, relief):
+    """The folded steel under the moon (greyscale, tinted live like the lit layers): a soft pool of light a
+    little above and left of the centre, the hard layers catching it, their upper-left edges brightest,
+    the etched valleys black. Falls continuously to true black."""
+    rnd = random.Random(61)
+    mask = bright.getchannel("A").load()
+    edge = relief.load()
+
+    def f(x, y):
+        d = math.hypot(x + 0.5 - 0.45 * S, y + 0.5 - 0.43 * S) / S
+        pool = _smooth01(1 - d / 0.39) ** 1.4
+        r, _, _, al = edge[x, y]
+        glint = al / 255 if r > 128 else 0.0
+        m = mask[x, y] / 255
+        v = pool * (100 * m ** 1.8 + 125 * glint) - 5
+        return max(0, min(255, int(v + rnd.random())))
+
+    g = Image.new("L", (S, S))
+    g.putdata([f(x, y) for y in range(S) for x in range(S)])
+    return g.convert("RGB")
+
+
+def night_bezel(S, ring):
+    """A crescent of moonlight on the forged ring at the upper left, gone by the half-way round."""
     c = S / 2
-    k = 4
-    im, d = canvas(S, k)
-    for h, (count, ro, ln, w) in _markers().items():
-        if h == 3:
-            continue
-        for i in range(count):
-            off = (i - (count - 1) / 2) * (w + 0.012) * S
-            a = math.radians(h * 30)
-            ux, uy = math.sin(a), -math.cos(a)
-            P = lambda r: ((c + ux * r - uy * off) * k, (c + uy * r + ux * off) * k)
-            d.line([P((ro - ln) * S), P(ro * S)], fill=(140, 108, 70, 255), width=round(2.2 * k))
-    return down(im, S)
+    lamp = math.radians(-135)
+    n = S // 3
+    m = Image.new("L", (n, n))
+    m.putdata([round(72 * max(0.0, math.cos(math.atan2(y + 0.5 - n / 2, x + 0.5 - n / 2) - lamp)) ** 4)
+               for y in range(n) for x in range(n)])
+    out = ImageChops.multiply(ring.convert("RGB"), m.resize((S, S), Image.BICUBIC).convert("RGB")).convert("RGBA")
+    out.putalpha(ring.getchannel("A"))
+    return out
+
+
+def night_metal(layer, level):
+    """A part with its lights turned down as a whole: same pixels, same shape."""
+    out = layer.convert("RGB").point([round(v * level) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(layer.getchannel("A"))
+    return out
 
 
 def build(S):
@@ -384,15 +405,19 @@ def build(S):
     ground, bright, relief = dial_layers(S)
     bars, heat, bars_sh = markers(S)
     imgs = {"ground": ground, "bright": bright, "relief": relief, "bezel": bezel(S), "edges": bezel_edges(S),
-            "bars": bars, "heat": heat, "bars_sh": bars_sh, "win": window(S), "sheen": sheen(S), "cap": cap(S),
-            "aod": ambient(S)}
+            "bars": bars, "heat": heat, "bars_sh": bars_sh, "win": window(S), "sheen": sheen(S), "cap": cap(S)}
     hl, hw, ht = 132 * u, 30 * u, 30 * u
     ml, mw, mt = 186 * u, 22 * u, 36 * u
     imgs["hour"], imgs["minute"] = sword(S, hl, hw, ht), sword(S, ml, mw, mt)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0, 180)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.2, 165)
-    imgs["hour_aod"] = hand_outline(S, hl, hw, ht, (176, 168, 152))
-    imgs["minute_aod"] = hand_outline(S, ml, mw, mt, (176, 168, 152))
+    imgs["aod_steel"] = night_steel(S, bright, relief)
+    imgs["aod_bezel"] = night_bezel(S, imgs["bezel"])
+    imgs["aod_bars"] = night_metal(bars, 0.63)
+    imgs["aod_win"] = night_metal(imgs["win"], 0.45)
+    imgs["hour_aod"] = night_metal(imgs["hour"], 0.86)
+    imgs["minute_aod"] = night_metal(imgs["minute"], 0.86)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=40, hi=165, halo=0)
 
     wx, wy, ww, wh = _window(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=23 * u, color="#ffffff", weight="SEMI_BOLD")
@@ -426,7 +451,16 @@ def build(S):
             second_hand(S, sec_len, sec_tail, cfg(5), width=2.0, cw=(6 * u, sec_tail - 8 * u)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_steel", S), 1),
+            tinted(full_image("aod_bezel", S), 2),
+            tinted(full_image("aod_bars", S), 3),
+            tinted(full_image("heat", S), 4).replace('alpha="255"', 'alpha="120"'),
+            full_image("aod_win", S),
+            date.replace('alpha="255"', 'alpha="190"', 1),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

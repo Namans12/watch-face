@@ -4,17 +4,17 @@ circular-brushed centre with a small-seconds register at six. Railroad minute tr
 slim hands with one polished and one brushed flank. Slate, Silver or Navy."""
 from faces.lib import *
 from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, roman_glyphs,
-                             outline_hand, tinted, mul, shadow_part)
+                             night_hand, tinted, mul, shadow_part)
 from faces.guilloche import recess_overlay
 
 NAME = "Regent"
 CLOCK = "ANALOG"
 
-# sector ring, centre + outer track, print on ring, print on centre / track, applied metal + hands, seconds
+# sector ring, centre + outer track, print on ring, print on centre / track, applied metal + hands, seconds, metal at night
 THEMES = [
-    ("Slate", ["#8c919a", "#363a42", "#14161a", "#d5d9df", "#f6f7f9", "#e9ebef"]),
-    ("Silver", ["#f1eee7", "#cfccc4", "#25282f", "#25282f", "#3a4a70", "#23345e"]),
-    ("Navy", ["#98a3b3", "#1d2c50", "#0f1a33", "#cdd6e8", "#f6f7f9", "#e9ebef"]),
+    ("Slate", ["#8c919a", "#363a42", "#14161a", "#d5d9df", "#f6f7f9", "#e9ebef", "#f6f7f9"]),
+    ("Silver", ["#f1eee7", "#cfccc4", "#25282f", "#25282f", "#3a4a70", "#23345e", "#a9bcf0"]),
+    ("Navy", ["#98a3b3", "#1d2c50", "#0f1a33", "#cdd6e8", "#f6f7f9", "#e9ebef", "#f6f7f9"]),
 ]
 
 K = SS
@@ -238,18 +238,42 @@ def seconds(S, col, dx=0, dy=0, w=1.2):
             f'{SECOND_GLIDE}{parts}</PartDraw>')
 
 
-def ambient(S):
+def night_sectors(S, ring, pring, pbase, peak=50):
+    """Always-on (greyscale, tinted live with the ring colour): the lit sector ring as faint real metal.
+    The satin catches the light in two soft wedges, the printed circles and hour divisions stay cut
+    into it, the raised edges glint, and the railroad ticks show only where the light falls."""
     c = S / 2
-    r0, r1, _, _ = _radii(S)
-    im, d = canvas(S)
-    for h in (1, 2, 4, 5, 6, 7, 8, 10, 11):
-        x0, y0 = polar(c, c, r0 + S * 0.042, h * 30)
-        x1, y1 = polar(c, c, r1 - S * 0.018, h * 30)
-        d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=(128, 132, 140, 255), width=round(1.8 * K))
-    out = down(im, S)
-    nums = roman_glyphs(S, {0: "12", 3: "3", 9: "9"}, S * 0.372, S * 0.071, ink=(140, 144, 152), weight=200, radial=False, fnt_name="Outfit")
-    out.alpha_composite(nums)
-    return out
+    r0, r1, t0, t1 = _radii(S)
+    a0 = math.atan2(-0.62, -0.5)
+
+    def light(x, y):
+        k = math.cos(math.atan2(y - c, x - c) - a0)
+        return abs(k) ** 4 * (1.0 if k > 0 else 0.72)
+
+    def f(x, y):
+        r = math.hypot(x - c, y - c)
+        g = light(x, y)
+        v = 0.0
+        if r0 - 1 < r < r1 + 1:
+            metal = ring.getpixel((int(x), int(y)))[0] / 230
+            v = peak * g * metal ** 3 * (1 - pring.getpixel((int(x), int(y)))[3] / 255)
+        for edge, amp in ((r0, 66), (r1, 80)):  # polished lips of the step
+            v += amp * light(x, y) ** 0.6 * math.exp(-((r - edge) / 0.9) ** 2)
+        if t0 - 1 < r:
+            v += 112 * g ** 0.8 * pbase.getpixel((int(x), int(y)))[3] / 255 * (1 if r < t1 + 4 else 0)
+        v = 0 if v < 12 else min(255.0, v)
+        return (v, v, v)
+    out = field(S, f, dither=0.0).convert("RGBA")
+    # the small-seconds register: just its recessed lip, lit on the lower right
+    scx, scy, sr = _sub(S)
+
+    def lip(x, y):
+        dx, dy = x - scx, y - scy
+        towards = max(0.0, math.cos(math.atan2(dy, dx) - a0 - math.pi))
+        v = 120 * towards ** 1.2 * math.exp(-((math.hypot(dx, dy) - sr + 0.8) / 1.6) ** 2)
+        v = 0 if v < 12 else v
+        return (v, v, v)
+    return ImageChops.lighter(out, field(S, lip, dither=0.0).convert("RGBA"))
 
 
 def build(S):
@@ -259,9 +283,12 @@ def build(S):
     imgs["minute"], ms = hand(S, S * 0.458, S * 0.027, S * 0.065)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.4, 125)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.2, 125)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(158, 162, 170))
-    imgs["minute_aod"] = outline_hand(S, ms, col=(158, 162, 170))
+    # always-on: the same dial with the lights down: faint sector metal, soft numerals, solid hands
+    imgs["aod_dial"] = night_sectors(S, imgs["ring"], imgs["pring"], imgs["pbase"])
+    imgs["aod_marks"] = night_hand(imgs["applied"], lo=84, hi=172, halo=0)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=110, hi=236)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=110, hi=236)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=96, hi=220, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -283,7 +310,13 @@ def build(S):
             tinted(rotating("minute", S, min_expr), 4),
             tinted(full_image("cap", S), 4),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_dial", S), 0),
+            tinted(full_image("aod_marks", S), 6),
+            tinted(rotating("hour_aod", S, hour_expr), 6),
+            tinted(rotating("minute_aod", S, "[MINUTE] * 6"), 6),
+            tinted(full_image("cap_aod", S), 6),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

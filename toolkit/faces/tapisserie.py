@@ -6,15 +6,16 @@ polished rim, broad lume-inset baton hands that cast a true (non-rotating) shado
 seconds hand and a date window at three. Seconds move with SECOND_GLIDE."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Tapisserie"
 CLOCK = "ANALOG"
 
-# per colourway: dial tint, flange tint, printed minute-track ink
+# per colourway: dial tint, flange tint, printed minute-track ink, always-on waffle tint
 THEMES = [
-    ("Blue", ["#3f6fc0", "#2a4f90", "#dbe6f7"]),
-    ("Grey", ["#9aa0aa", "#6c727c", "#eceef2"]),
-    ("Green", ["#3a8a62", "#276348", "#d9efe3"]),
+    ("Blue", ["#3f6fc0", "#2a4f90", "#dbe6f7", "#3f6fc0"]),
+    ("Grey", ["#9aa0aa", "#6c727c", "#eceef2", "#6e747f"]),
+    ("Green", ["#3a8a62", "#276348", "#d9efe3", "#358059"]),
 ]
 
 LIGHT = (-0.5, -0.62, 0.6)
@@ -218,7 +219,7 @@ def _baton(d, dl, S, ang, r0, r1, w, lume=True):
         dl.polygon(poly, fill=LUME + (255,))
 
 
-def indices(S):
+def indices(S, shadow=True):
     """Returns (indices with shadow, lume glow layer, window frame with shadow)."""
     c = S / 2
     lay, d = canvas(S)
@@ -243,7 +244,7 @@ def indices(S):
                     dd.rectangle([xs(bx0), xs(c - r1 + n * 0.1), xs(bx1), xs(c - r0 - n * 0.14)], fill=LUME + (255,))
         else:
             _baton(d, dl, S, h * 30, r0, r1, w)
-    ind = _shadow(down(lay, S), 1, 3, 2.0, 135)
+    ind = _shadow(down(lay, S), 1, 3, 2.0, 135) if shadow else down(lay, S)
     glow_l = down(lm, S).filter(ImageFilter.GaussianBlur(4.5))
     ga = glow_l.getchannel("A").point(lambda v: min(255, int(v * 0.8)))
     gl = Image.new("RGBA", (S, S), (170, 235, 150, 0))
@@ -258,7 +259,7 @@ def indices(S):
     hole = Image.new("L", fr.size, 0)
     ImageDraw.Draw(hole).rounded_rectangle([wx * SS, wy * SS, (wx + ww) * SS, (wy + wh) * SS], radius=2 * SS, fill=255)
     fr.putalpha(ImageChops.subtract(fr.getchannel("A"), hole))
-    frame = _shadow(down(fr, S), 1, 2, 1.8, 120)
+    frame = _shadow(down(fr, S), 1, 2, 1.8, 120) if shadow else down(fr, S)
     return ind, gl, frame
 
 
@@ -304,16 +305,7 @@ def baton_hand(S, L, w, tail):
     return hand, _silhouette(hand, 3.4, 220)
 
 
-def hand_outline(S, L, w, tail, col=(150, 154, 162)):
-    c = S / 2
-    tipc = w * 0.62
-    pts = [(c, c - L), (c + w / 2, c - L + tipc), (c + w / 2, c + tail), (c - w / 2, c + tail), (c - w / 2, c - L + tipc)]
-    im, d = canvas(S)
-    d.polygon([(x * SS, y * SS) for x, y in pts], outline=col + (255,), width=int(1.5 * SS))
-    return down(im, S)
-
-
-def cap(S):
+def cap(S, shadow=True):
     c = S / 2
     R = S * 0.0235
     k = 6
@@ -327,7 +319,7 @@ def cap(S):
         g = int(138 + 117 * t ** 0.9)
         d.ellipse([(c + ox - r) * k, (c + oy - r) * k, (c + ox + r) * k, (c + oy + r) * k], fill=(g, g, g + 3, 255))
     out = im.resize((S, S), Image.LANCZOS)
-    return _shadow(out, 1, 3, 2.2, 140)
+    return _shadow(out, 1, 3, 2.2, 140) if shadow else out
 
 
 def seconds(S, off=0, shadow=False):
@@ -345,6 +337,47 @@ def seconds(S, off=0, shadow=False):
             f'<Ellipse x="{c - r}" y="{cw - r}" width="{2 * r}" height="{2 * r}"><Fill color="{metal}"/></Ellipse>'
             f'<Ellipse x="{c - r + 2}" y="{cw - r + 2}" width="{2 * r - 4}" height="{2 * r - 4}"><Fill color="#ff{LUME[0]:02x}{LUME[1]:02x}{LUME[2]:02x}"/></Ellipse>')
     return f'<PartDraw x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">{SECOND_GLIDE}{body}</PartDraw>'
+
+
+# ------------------------------------------------------------------ always-on
+
+def night_dial(S):
+    """The waffle with the lights down (greyscale, tinted live): only the two faces of each raised
+    square that meet the light, in a pool left of and above the centre, true black around it."""
+    c = S / 2
+    k = 8
+    n = PITCH * k
+    tile = Image.new("L", (n, n), 0)
+    d = ImageDraw.Draw(tile)
+    m, ctr = int(n * 0.1), (n / 2, n / 2)
+    d.polygon([(m, m), (n - m, m), (n / 2, n * 0.42)], fill=255)        # the face that meets the light
+    d.polygon([(m, m), (m, n - m), (n * 0.36, n / 2)], fill=150)
+    d.polygon([(n - m, m), (n - m, n - m), ctr], fill=30)
+    d.polygon([(m, n - m), (n - m, n - m), ctr], fill=22)
+    tile = tile.resize((PITCH, PITCH), Image.LANCZOS)
+    grid = Image.new("L", (S, S), 0)
+    x0 = int(c - PITCH / 2)
+    start = x0 - PITCH * (x0 // PITCH + 1)
+    for gy in range(start, S, PITCH):
+        for gx in range(start, S, PITCH):
+            grid.paste(tile, (gx, gy))
+
+    def pool(x, y):
+        r = math.hypot(x - c * 0.84, y - c * 0.80) / (S * 0.30)
+        v = 205 * max(0.0, 1 - r * r) ** 1.5 * _smooth(S * 0.45, S * 0.36, math.hypot(x - c, y - c))
+        return (v,) * 3
+    out = ImageChops.multiply(grid, field(S, pool, dither=1.2).convert("L"))
+    # a small floor taken off the smooth product, so the waffle runs into true black with no edge
+    return _masked(out.point(lambda v: max(0, round((v - 12) * 255 / 243))).convert("RGB"), _ring_mask(S, 0, S * 0.462))
+
+
+def night_window(S, frame):
+    """The date aperture by night: dark inside its softly lit metal surround."""
+    wx, wy, ww, wh = _window_box(S)
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(out).rounded_rectangle([wx, wy, wx + ww - 1, wy + wh - 1], radius=2, fill=(0, 0, 0, 255))
+    out.alpha_composite(night_hand(frame, lo=44, hi=104, halo=0))
+    return out
 
 
 # ------------------------------------------------------------------ assembly
@@ -389,19 +422,18 @@ def build(S):
     imgs["hour"], imgs["hour_sh"] = baton_hand(S, S * 0.272, S * 0.064, S * 0.055)
     imgs["minute"], imgs["minute_sh"] = baton_hand(S, S * 0.415, S * 0.05, S * 0.06)
 
-    # ambient: dim hairline ticks and outlined hands on black
-    ai, ad = canvas(S)
-    for h in range(12):
-        r0, r1 = S * 0.415, S * 0.452
-        x0, y0 = polar(c, c, r0, h * 30)
-        x1, y1 = polar(c, c, r1, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(104, 108, 116, 255), width=int((2.6 if h == 0 else 1.6) * SS))
-    imgs["aod"] = down(ai, S)
-    imgs["hour_aod"] = hand_outline(S, S * 0.272, S * 0.064, S * 0.055)
-    imgs["minute_aod"] = hand_outline(S, S * 0.415, S * 0.05, S * 0.06)
+    # always-on: the same watch with the lights down: waffle sheen, applied batons, solid hands
+    imgs["aod_dial"] = night_dial(S)
+    bare, _, bare_frame = indices(S, shadow=False)
+    imgs["aod_marks"] = night_hand(bare, lo=30, hi=150, halo=150)
+    imgs["aod_window"] = night_window(S, bare_frame)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=96, hi=228, halo=200)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=96, hi=228, halo=200)
+    imgs["cap_aod"] = night_hand(cap(S, shadow=False), lo=70, hi=200, halo=0)
 
     wx, wy, ww, wh = _window_box(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=19, color="#1c1f27", weight="MEDIUM")
+    aod_date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=19, color="#b8bcc4", weight="MEDIUM")
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
     configs, strings = theme_config(THEMES, label="Dial")
@@ -424,6 +456,13 @@ def build(S):
             seconds(S),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            _tinted(full_image("aod_dial", S), 3),
+            full_image("aod_marks", S),
+            full_image("aod_window", S),
+            aod_date,
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": _preview(S, imgs, THEMES[0]), "configs": configs, "strings": strings}

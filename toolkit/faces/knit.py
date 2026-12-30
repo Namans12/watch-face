@@ -41,7 +41,7 @@ def grid(S):
     return round(12 * S / 438), round(10 * S / 438)
 
 
-def stitch(cw, ch, seed, k=8, rib=1.0):
+def stitch(cw, ch, seed, k=8, rib=1.0, plump=1.0):
     """One knit V as greyscale + alpha, cw x 1.5ch: two plied loops of yarn leaning into each other."""
     W, H = cw * k, int(ch * 1.5 * k)
     im = Image.new("LA", (W, H), (0, 0))
@@ -54,7 +54,7 @@ def stitch(cw, ch, seed, k=8, rib=1.0):
         x1, y1 = (0.5 + side * 0.09) * W, 1.19 * ch * k
         dx, dy = x1 - x0, y1 - y0
         n = math.hypot(dx, dy)
-        legs.append(((x0 + x1) / 2, (y0 + y1) / 2, dx / n, dy / n, n / 2 + 0.17 * ch * k, 0.245 * W, side))
+        legs.append(((x0 + x1) / 2, (y0 + y1) / 2, dx / n, dy / n, n / 2 + 0.17 * ch * k, 0.245 * W * plump, side))
     for y in range(H):
         for x in range(W):
             for cx, cy, ux, uy, hl, hw, side in legs:
@@ -231,26 +231,73 @@ def digit_glyphs(name, cw, ch, sprites):
     return imgs, xml, im.height
 
 
-def ambient_glyphs(name, cw, ch):
-    """Always-on digits: each stitch only a thin dim V."""
+def night_stitches(cw, ch):
+    """Cream stitches for always-on: whole plied loops, a little slimmer than lit so a dark gutter parts them."""
+    out = []
+    for v in range(5):
+        l, a = stitch(cw, ch, 200 + v, rib=1.04, plump=0.8).convert("LA").split()
+        col = tint(a, Image.merge("RGB", [l.point(lambda q, m=m: int(min(255, q * 0.8 + 52) ** 1.8 / 255 ** 0.8 * m / 255 * 0.76))
+                                           for m in CREAM]))
+        cell = Image.new("RGBA", col.size, (0, 0, 0, 0))
+        cell.paste(col.resize((col.width - 3, col.height - 3), Image.LANCZOS), (2, 1))
+        out.append(cell)
+    return out
+
+
+def night_block(pattern, cw, ch, sprites, pad_w, seed=0):
+    """The same block of stitches as `knitted`, same size and place, on its packed yarn (very faint), no shadow."""
+    W, H = pad_w * cw, len(pattern) * ch + 2 * round(ch * 0.2) + round(ch * 0.5)
+    body = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    rnd = random.Random(seed)
+    bd, lift = ImageDraw.Draw(body), round(ch * 0.2)
+    packed = tuple(m * 23 // 246 for m in CREAM) + (255,)
+    for j, line in enumerate(pattern):
+        for i, v in enumerate(line):
+            if v == "X":
+                right = i + 1 < len(line) and line[i + 1] == "X"
+                below = j + 1 < len(pattern) and pattern[j + 1][i] == "X"
+                x, y = i * cw, j * ch + lift
+                bd.rectangle([x + (0 if i and line[i - 1] == "X" else 2), y, x + cw - (1 if right else 3), y + ch - (1 if below else 2)], fill=packed)
+    for j in range(len(pattern) - 1, -1, -1):
+        for i, v in enumerate(pattern[j]):
+            if v == "X":
+                body.alpha_composite(sprites[rnd.randrange(len(sprites))], (i * cw, j * ch))
+    return body
+
+
+def ambient_glyphs(name, cw, ch, sprites):
+    """Always-on digits: the knitted digits themselves with the lights turned down."""
     imgs, rows = {}, []
-    lift = round(ch * 0.2)
-    k = 4
-    for c, pat in DIGITS.items():
-        W, H = 7 * cw, 12 * ch + 2 * lift + round(ch * 0.5)
-        im = Image.new("RGBA", (W * k, H * k), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        for j, line in enumerate(pat):
-            for i, v in enumerate(line):
-                if v == "X":
-                    x, y = i * cw, j * ch + lift
-                    d.line([(x + cw * 0.22) * k, (y + ch * 0.2) * k, (x + cw * 0.5) * k, (y + ch * 0.85) * k,
-                            (x + cw * 0.78) * k, (y + ch * 0.2) * k], fill=(168, 158, 138, 255), width=int(1.6 * k), joint="curve")
+    for n, (c, pat) in enumerate(DIGITS.items()):
+        im = night_block(pat, cw, ch, sprites, 7, seed=n)
         key = f"{name}_{ord(c):x}"
-        imgs[key] = im.resize((W, H), Image.LANCZOS)
-        rows.append(f'<Character name="{c}" resource="{key}" width="{W}" height="{H}"/>')
+        imgs[key] = im
+        rows.append(f'<Character name="{c}" resource="{key}" width="{im.width}" height="{im.height}"/>')
     xml = f'<BitmapFont name="{name}">\n      ' + "\n      ".join(rows) + "\n    </BitmapFont>"
     return imgs, xml
+
+
+def night_yarn(layer, S):
+    """A yarn layer for always-on: stitch crowns only, the hollows true black, fading smoothly away from the time."""
+    n = S // 3
+    fall = Image.new("L", (n, n), 0)
+    px = fall.load()
+    for y in range(n):
+        for x in range(n):
+            r = math.hypot(((x + 0.5) / n - 0.5) / 0.37, ((y + 0.5) / n - 0.44) / 0.31)
+            if r < 1:
+                px[x, y] = round(255 * min(1.0, (1 - r * r) * 1.5))
+    l = ImageChops.multiply(layer.convert("L"), layer.getchannel("A"))
+    l = l.point([max(0, round((v - 158) * 255 / 97)) for v in range(256)])
+    l = ImageChops.multiply(l, fall.resize((S, S), Image.BICUBIC))
+    return tint(layer.getchannel("A"), Image.merge("RGB", [l] * 3))
+
+
+def night_tint(colour, target):
+    """A yarn colour brought down to a given brightness, so every colourway is equally faint."""
+    r, g, b = hexrgb(colour)
+    f = target / (0.3 * r + 0.59 * g + 0.11 * b)
+    return "#%02x%02x%02x" % tuple(min(255, round(v * f)) for v in (r, g, b))
 
 
 def leather(S, w, h):
@@ -295,7 +342,7 @@ def leather(S, w, h):
     return out, pad
 
 
-def label_font(name, S):
+def label_font(name, S, ink=(48, 24, 8), lip_colour=(255, 222, 176)):
     """Letters and figures burnt into the leather (lower-case names resolve to capitals)."""
     k = 3
     px = round(S * 0.05)
@@ -308,13 +355,13 @@ def label_font(name, S):
         if f"{name}_{ord(ch):x}" in imgs:
             continue
         src = ch.upper()
-        W = max(1, round(f.getlength(src) / k)) + 2
+        W = max(1, round(f.getlength(src) / k)) + (1 if src == "F" else 2)
         m = Image.new("L", (W * k, h * k), 0)
         ImageDraw.Draw(m).text((k, y), src, font=f, fill=255)
         lip = Image.new("L", m.size, 0)
         lip.paste(m, (0, int(1.3 * k)))
-        im = tint(lip.point(lambda v: v * 2 // 5), (255, 222, 176))
-        im.alpha_composite(tint(m, (48, 24, 8)))
+        im = tint(lip.point(lambda v: v * 2 // 5), lip_colour)
+        im.alpha_composite(tint(m, ink))
         key = f"{name}_{ord(ch):x}"
         imgs[key] = im.resize((W, h), Image.LANCZOS)
         rows.append(f'<Character name="{ch}" resource="{key}" width="{W}" height="{h}"/>')
@@ -352,17 +399,16 @@ def build(S):
     lx, ly = c - lw // 2, c + 8 * ch + round(0.4 * ch)
 
     di, dx, dh = digit_glyphs("kn", cw, ch, sprites)
-    ai, ax = ambient_glyphs("ka", cw, ch)
+    low = night_stitches(cw, ch)
+    ai, ax = ambient_glyphs("ka", cw, ch, low)
     wi, wx, wh = label_font("kl", S)
-    # the colon again for always-on, as the same thin Vs
-    dots = Image.new("RGBA", (2 * cw * 4, 6 * ch * 4), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(dots)
-    for j in (0, 1, 4, 5):
-        for i in (0, 1):
-            x, y = i * cw, j * ch
-            dd.line([(x + cw * 0.22) * 4, (y + ch * 0.2) * 4, (x + cw * 0.5) * 4, (y + ch * 0.85) * 4,
-                     (x + cw * 0.78) * 4, (y + ch * 0.2) * 4], fill=(168, 158, 138, 255), width=int(1.6 * 4), joint="curve")
-    imgs["colon_aod"] = dots.resize((2 * cw, 6 * ch), Image.LANCZOS)
+    # always-on: the same colon, faint fabric, and the date burnt light into a barely lit label
+    imgs["colon_aod"] = night_block(["XX", "XX", "..", "..", "XX", "XX"], cw, ch, low, 2, seed=3)
+    for r in ROLES:
+        imgs[f"n_{r}"] = night_yarn(layers[r], S)
+    imgs["label_aod"] = Image.merge("RGBA", [q.point(lambda v: round(v * 0.16)) for q in lab.split()[:3]] + [lab.getchannel("A")])
+    ni, nx_, _ = label_font("kd", S, ink=(150, 140, 120), lip_colour=(0, 0, 0))
+    imgs.update(ni)
     for d_ in (di, ai, wi):
         imgs.update(d_)
 
@@ -392,8 +438,10 @@ def build(S):
     sec = (f'<Group name="seconds" x="{c - 16 * cw}" y="{sy}" width="{imgs["sec"].width}" height="{imgs["sec"].height}">'
            f'<Transform target="x" value="{xml_escape(step)}"/>{img("sec", 0, 0)}</Group>')
 
-    configs, strings = theme_config(THEMES, label="Yarn")
+    levels = (25, 14, 23, 28)  # brightness of each yarn on always-on, in ROLES order
+    configs, strings = theme_config([(n, cols + [night_tint(c_, t) for c_, t in zip(cols, levels)]) for n, cols in THEMES], label="Yarn")
     date = text(lx, ly + (lh - wh) / 2, lw, wh, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=wh, family="kl", bitmap=True)
+    night_date = text(lx, ly + (lh - wh) / 2, lw, wh, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=wh, family="kd", bitmap=True)
     scene = "\n    ".join([
         group("active", S, [
             *[tinted(f"y_{r}", i) for i, r in enumerate(ROLES)],
@@ -403,12 +451,16 @@ def build(S):
             img("label", lx - pad, ly - pad), date,
             img("bframe", bx, by - lift), img("bwell", bx + cw, by + ch - lift), *fill,
         ], "active"),
-        group("ambient", S, [clock("ka"), img("colon_aod", c - cw, c - 4 * ch)], "ambient"),
+        group("ambient", S, [
+            *[tinted(f"n_{r}", i + len(ROLES)) for i, r in enumerate(ROLES)],
+            img("colon_aod", c - cw, c - 4 * ch - lift), clock("ka"),
+            img("label_aod", lx - pad, ly - pad), night_date,
+        ], "ambient"),
     ])
 
     def mul(im, col):
         return Image.merge("RGBA", [q.point(lambda v, m=m: v * m // 255) for q, m in zip(im.split(), hexrgb(col) + (255,))])
-    spec = {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([dx, ax, wx]), "configs": configs, "strings": strings}
+    spec = {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([dx, ax, wx, nx_]), "configs": configs, "strings": strings}
     import mock_face
     spec["preview"] = mock_face.render("knit", S, "10:08:32", spec=spec).convert("RGB")
     return spec

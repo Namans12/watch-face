@@ -3,8 +3,8 @@ Navy) with a whisper-thin railway, twelve-less-one slim applied rose-gold batons
 hands, and a small recessed seconds sub-dial at six. Nothing else: no numerals, no date."""
 from faces.lib import *
 from faces.lib import _col
-from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track, ambient_ticks,
-                             outline_hand, tinted, mul, shadow_part)
+from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track, night_hand,
+                             tinted, mul, shadow_part)
 from faces.guilloche import recess_overlay
 
 NAME = "Petite Seconde"
@@ -121,6 +121,52 @@ def track(S):
     return out
 
 
+def night_satin(S, peak=90):
+    """Always-on dial (greyscale, tinted live with the railway colour): the opaline by night. Two soft
+    satin lobes along the light, fading to black, and the sub-dial as a faint real recess (dark floor,
+    light caught on the lower-right wall)."""
+    c = S / 2
+    scx, scy = sub_centre(S)
+    rnd = random.Random(17)
+    a0 = math.atan2(-0.62, -0.5)
+
+    def f(x, y):
+        dx, dy = x - c, y - c
+        r = math.hypot(dx, dy) / c
+        u = (dx * math.cos(a0) + dy * math.sin(a0)) / c
+        w = (dy * math.cos(a0) - dx * math.sin(a0)) / c
+        v = 0.0
+        for at, amp in ((0.55, 1.0), (-0.55, 0.8)):
+            v += amp * peak * math.exp(-((u - at) / 0.27) ** 2 - (w / 0.42) ** 2)
+        v *= 1 + (rnd.random() - 0.5) * 0.14  # the same opaline grain
+        sx, sy = x - scx, y - scy
+        ds = math.hypot(sx, sy)
+        if ds < SUB_R + 2:
+            towards = max(0.0, math.cos(math.atan2(sy, sx) - a0 - math.pi))
+            wall = smooth(SUB_R - 12, SUB_R - 1, ds) * (1 - smooth(SUB_R - 1, SUB_R + 2, ds))
+            v = (v * 0.3 if ds < SUB_R else v) + wall * (26 + 74 * towards ** 1.5)
+        v = min(255, max(0.0, v - 20) * 1.2)  # the faintest sheen goes to true black
+        return (v, v, v)
+    return field(S, f, dither=0.0)
+
+
+def night_minutes(S, track_img):
+    """The minute ticks of the railway, caught only where the satin light falls (greyscale alpha art)."""
+    c = S / 2
+    scx, scy = sub_centre(S)
+    a0 = math.atan2(-0.62, -0.5)
+
+    def f(x, y):
+        dx, dy = x - c, y - c
+        r = math.hypot(dx, dy) / c
+        k = math.cos(math.atan2(dy, dx) - a0)
+        v = 255 * min(1.0, 1.3 * abs(k) ** 2) * (1.0 if k > 0 else 0.75) if 0.93 < r < 0.977 and math.hypot(x - scx, y - scy) > SUB_R else 0
+        return (v, v, v)
+    out = Image.new("RGBA", (S, S), (255, 255, 255, 255))
+    out.putalpha(ImageChops.multiply(track_img.getchannel("A"), field(S, f, dither=0.0).convert("L")))
+    return out
+
+
 def slim_hand(S, L, w, tail, taper=0.9):
     seg = [(L, 0.3), (L * 0.985, w * 0.3), (L * taper, w * 0.45), (L * 0.35, w * 0.5), (0, w * 0.5), (-tail * 0.8, w * 0.46), (-tail, w * 0.36)]
     img = facet_hand(S, [seg], ROSE_LIT, ROSE_SHADE, edge_lit="#fff1e8", edge_dark="#4a2a1e", ridge="#ffe3d4")
@@ -182,14 +228,13 @@ def build(S):
     imgs["hour_sh"] = silhouette_shadow(hour, 2.4, 120)
     imgs["minute_sh"] = silhouette_shadow(minute, 2.2, 120)
 
-    ai = ambient_ticks(S, S * 0.418, S * 0.457, col=(118, 100, 92), skip=(6,))
-    scx, scy = sub_centre(S)
-    im, d = canvas(S)
-    d.ellipse([(scx - SUB_R) * SS, (scy - SUB_R) * SS, (scx + SUB_R) * SS, (scy + SUB_R) * SS], outline=(100, 86, 80, 255), width=int(1.2 * SS))
-    ai.alpha_composite(down(im, S))
-    imgs["aod"] = ai
-    imgs["hour_aod"] = outline_hand(S, hsegs, col=(150, 126, 116))
-    imgs["minute_aod"] = outline_hand(S, msegs, col=(150, 126, 116))
+    # always-on: the same dial with the lights down: satin sheen, rose batons and solid rose hands
+    imgs["aod_dial"] = night_satin(S)
+    imgs["aod_marks"] = night_hand(imgs["indices"], lo=92, hi=196, halo=0)
+    imgs["aod_track"] = night_minutes(S, imgs["track"])
+    imgs["hour_aod"] = night_hand(hour, lo=96, hi=226)
+    imgs["minute_aod"] = night_hand(minute, lo=96, hi=226)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=90, hi=220, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -209,6 +254,12 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_dial", S), 1),
+            tinted(full_image("aod_track", S), 1),
+            full_image("aod_marks", S),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": preview_img(S, imgs, THEMES[0]), "configs": configs, "strings": strings}

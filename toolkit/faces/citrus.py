@@ -2,7 +2,7 @@
 point exactly at the hours), leaf-green hands, a pip that travels round once a minute as the seconds and a
 small date set into the wall at six. Orange, lime, grapefruit or lemon."""
 from faces.lib import *
-from faces.guilloche import smooth, silhouette_shadow, tinted, shadow_part
+from faces.guilloche import smooth, silhouette_shadow, night_hand, mul, tinted, shadow_part
 
 NAME = "Citrus"
 CLOCK = "ANALOG"
@@ -410,35 +410,40 @@ def orbit(S, res, sprite, dx=0, dy=0):
     return f'<Group name="{res}_orbit" x="{dx}" y="{dy}" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">{SECOND_GLIDE}{part}</Group>'
 
 
-def ambient(S):
-    """Greyscale line drawing of the slice (tinted with the pulp colour)."""
-    c, f = S / 2, S / 438
-    im, d = canvas(S)
-    d.ellipse(E(c, c, 213 * f), outline=(150, 150, 150, 255), width=round(1.2 * f * K))
-    for s in range(12):
-        a0 = s * 30
-        pts = []
-        for r, side, a in ([(30 + (R_SEG - 40) * i / 12, 1, a0) for i in range(13)] +
-                           [(R_SEG - 3, 0, a0 + 4.5 + 21 * i / 10) for i in range(11)] +
-                           [(30 + (R_SEG - 40) * i / 12, -1, a0 + 30) for i in range(12, -1, -1)]):
-            ang = a + side * math.degrees(math.asin((wall_half(r) + 0.5) / r))
-            x, y = polar(c, c, r * f, ang)
-            pts.append((x * K, y * K))
-        d.line(pts + pts[:1], fill=(128, 128, 128, 255), width=round(0.7 * f * K), joint="curve")
-    x, y = date_centre(S)
-    d.ellipse(E(x, y, 20 * f), fill=(0, 0, 0, 255), outline=(150, 150, 150, 255), width=round(1.2 * f * K))
-    return down(im, S)
+def night_light(S, fn):
+    """A smooth L mask of the light left on the slice: fn(dx, dy, r, L) -> 0..1, L = facing the lamp (-1..1)."""
+    n = 146
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            dx, dy = ((x + 0.5) / n - 0.5) * 438, ((y + 0.5) / n - 0.5) * 438
+            r = math.hypot(dx, dy)
+            L = lam(math.degrees(math.atan2(dx, -dy)))
+            px[x, y] = round(255 * max(0.0, min(1.0, fn(dx, dy, r, L))))
+    return m.resize((S, S), Image.BICUBIC)
 
 
-def outline(S, L, w, tail):
-    c, f = S / 2, S / 438
-    im, d = canvas(S)
-    side = leaf_outline(L, w, tail)
-    pts = [((c - h * f) * K, (c - r * f) * K) for r, h in side] + [((c + h * f) * K, (c - r * f) * K) for r, h in reversed(side)]
-    d.polygon(pts, fill=(0, 0, 0, 255))
-    d.line(pts + pts[:2], fill=(226, 238, 196, 255), width=round(1.5 * f * K), joint="curve")
-    d.line([(c * K, (c - (L - 6) * f) * K), (c * K, (c - 16 * f) * K)], fill=(110, 140, 80, 255), width=round(1.0 * f * K))
-    return down(im, S)
+def shaded(layer, mask, floor=0, alpha=False):
+    """The layer under that light: its colour (or, for a white glow layer, its alpha) multiplied by the mask.
+    floor is subtracted afterwards, so the faint end reaches black without an edge."""
+    a = layer.getchannel("A")
+    if alpha:
+        out = layer.copy()
+        out.putalpha(ImageChops.multiply(a, mask).point([max(0, v - floor) for v in range(256)]))
+        return out
+    rgb = ImageChops.multiply(layer.convert("RGB"), Image.merge("RGB", [mask] * 3))
+    out = rgb.point([max(0, v - floor) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(a)
+    return out
+
+
+def bell(dx, dy, x, y, w):
+    return math.exp(-((dx - x) ** 2 + (dy - y) ** 2) / (2 * w * w))
+
+
+def near(L, sharp):
+    return max(0.0, (L + 0.1) / 1.1) ** sharp
 
 
 def date_text(S, colour, weight):
@@ -454,9 +459,26 @@ def build(S):
     pip, pip_sh = pip_sprites(S)
     imgs = {"pulp": pulp, "glow": glowl, "glint": glint, "pith": pith(S, masks), "detail": pith_detail(S),
             "peel": peel(S), "drops": droplets(S), "seat": date_seat(S), "bevel": date_bevel(S), "cap": cap(S),
-            "pip": pip, "pip_sh": pip_sh, "aod": ambient(S),
-            "hour": hand(S, *HOUR), "minute": hand(S, *MINUTE),
-            "hour_aod": outline(S, *HOUR), "minute_aod": outline(S, *MINUTE)}
+            "pip": pip, "pip_sh": pip_sh,
+            "hour": hand(S, *HOUR), "minute": hand(S, *MINUTE)}
+    # always-on: the same slice lit low from within, brightest on the upper left, the rest falling to black
+    juice = night_light(S, lambda dx, dy, r, L: 0.40 * bell(dx, dy, -60, -62, 34) + 0.29 * bell(dx, dy, -12, -12, 36)
+                        + 0.18 * bell(dx, dy, 48, 52, 36))
+    walls = night_light(S, lambda dx, dy, r, L: 0.12 * bell(dx, dy, -80, -84, 60) + 0.14 * bell(dx, dy, 0, 0, 28)
+                        + 0.05 * near(L, 5) * smooth(150, 196, r))
+    rind = night_light(S, lambda dx, dy, r, L: 0.50 * near(L, 9) + 0.10 * max(0.0, -L) ** 12)
+    imgs["n_pulp"] = shaded(imgs["pulp"], juice, 9)
+    imgs["n_glow"] = shaded(imgs["glow"], juice.point([min(255, v * 3 // 2) for v in range(256)]), 6, alpha=True)
+    imgs["n_glint"] = shaded(imgs["glint"], juice, 3, alpha=True)
+    imgs["n_pith"] = mul(shaded(imgs["pith"], walls, 13), (255, 206, 140))
+    imgs["n_peel"] = shaded(imgs["peel"], rind, 11)
+    imgs["n_drops"] = shaded(imgs["drops"], juice, 0, alpha=True)
+    flat = Image.new("L", (S, S), 104)
+    imgs["n_seat"] = mul(shaded(imgs["seat"], flat), (255, 232, 196))
+    imgs["n_bevel"] = mul(shaded(imgs["bevel"], flat), (255, 232, 196))
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=62, hi=196, halo=190)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=62, hi=196, halo=190)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=60, hi=170, halo=0)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0 * f, 130)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.4 * f, 115)
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
@@ -482,8 +504,20 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [tinted(full_image("aod", S), 0), date_text(S, "#dce8c0", "NORMAL"),
-                             hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("n_pulp", S), 0),
+            tinted(full_image("n_glow", S), 1),
+            full_image("n_glint", S),
+            tinted(full_image("n_pith", S), 3),
+            tinted(full_image("n_peel", S), 2),
+            full_image("n_drops", S),
+            tinted(full_image("n_seat", S), 3),
+            full_image("n_bevel", S),
+            date_text(S, "#04170a", "BOLD"),
+            rotating("hour_aod", S, hour_expr),
+            rotating("minute_aod", S, min_expr),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

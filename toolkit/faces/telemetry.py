@@ -117,7 +117,10 @@ def static_layers(S):
     ln.ring(178, 1.2, 105)
     f = font("SpaceGrotesk", 11.6 * u * K, wght=500)
     for t in range(0, 360, 10):
-        ln.label(f"{t}\u00b0", 168.5, t, f, 178)
+        if t in (170, 180, 190):  # 6 o'clock stays clear for the music or call icon
+            ln.radial(t, 165, 172, 1.8, 150)
+        else:
+            ln.label(f"{t}\u00b0", 168.5, t, f, 178)
     for t in range(0, 360, 2):
         if t % 10 == 0:
             ln.radial(t, 154, 162, 1.5, 190)
@@ -188,6 +191,57 @@ def gauge_tracks(S):
             s = l.w(4.6)
             l.d.arc((x - s, y - s, x + s, y + s), (e - 180) if e == a0 else e, e if e == a0 else e + 180, fill=105, width=l.w(0.9))
     return ln.image(), am.image()
+
+
+def envelope(layer, segments):
+    """Fade a layer to black around the ring except near the given (centre, half width) angles."""
+    n = layer.m.width // 3
+    m = Image.new("L", (n, n), 0)
+    d = ImageDraw.Draw(m)
+    for a in range(360):
+        v = 0.0
+        for centre, half in segments:
+            off = abs((a + 0.5 - centre + 180) % 360 - 180)
+            if off < half:
+                v = max(v, math.cos(off / half * math.pi / 2) ** 0.8)
+        d.pieslice((-n, -n, 2 * n, 2 * n), a - 90, a - 88.8, fill=round(255 * v))
+    layer.m = ImageChops.multiply(layer.m, m.resize(layer.m.size, Image.BILINEAR))
+    layer.d = ImageDraw.Draw(layer.m)
+    return layer
+
+
+def aod_layers(S):
+    """Always-on: the compass ring and brackets as a display at low power, a few glowing segments
+    that fade out around the ring. Returns (line colour image, accent image)."""
+    out = []
+    for compass, corners in (((0, 180), (45, 225)), ((90, 270), (315, 135))):
+        ring, br, bars = Layer(S), Layer(S), Layer(S)
+        for t in range(0, 360, 5):
+            big = t % 10 == 0
+            ring.radial(t, 153.5, 164 if big else 161, 2.4 if big else 1.7, 215 if big else 150)
+        ring.arc(172, 0, 360, 4.0, 150)
+        envelope(ring, [(t, 34) for t in compass])
+        for t in corners:
+            br.arc(139, t - 27, t + 27, 4.6, 215)
+            a0 = t - 24 if t in (315, 135) else t - 4
+            bars.arc(113.5, a0, a0 + 28, 6.0, 95)
+            bars.arc(119, a0, a0 + 28, 1.6, 150)
+        envelope(br, [(t, 40) for t in corners])
+        for t in corners:
+            for e in (t - 26.5, t + 26.5):
+                br.radial(e, 128, 140, 3.0, 130)
+        m = ImageChops.lighter(ImageChops.lighter(ring.m, br.m), bars.m)
+        if compass[0] == 0:  # the four sector dividers, as markers
+            mk = Layer(S)
+            for t in (0, 90, 180, 270):
+                mk.radial(t, 199, 215, 3.4, 170)
+            m = ImageChops.lighter(m, mk.m)
+        lay = Layer(S)
+        lay.m = m.point(lambda v: round(v * 0.74))  # the time stays the brightest thing
+        im = lay.image(halo=0.8, radius=3.4)
+        im.putalpha(im.getchannel("A").point(lambda v: 0 if v < 12 else v))  # faint halo falls to true black
+        out.append(im)
+    return out
 
 
 def icon(S, kind):
@@ -333,9 +387,6 @@ def build(S):
     alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
     dh = add(mixed_font("tm_date", "0123456789 " + alpha, sg(22, 600), sg(22, 600), halo=0.3, radius=2.5 * u, upper=True, pad=1))
     vh = add(mixed_font("tm_val", "0123456789 %-ABEGLMOPST", sg(25, 700), sg(15.5, 700), halo=0.4, radius=2 * u, pad=1))
-    ah = add(mixed_font("tm_aod", "0123456789:", sg(56, 300), sg(56, 300), pad=round(3 * u)))
-    adh = add(mixed_font("tm_aodd", "0123456789 " + alpha, sg(19, 400), sg(19, 400), upper=True, track=round(1 * u)))
-
     date_params = ["[DAY_OF_WEEK_S]", "[DAY]", "[MONTH_S]"]
 
     def date_text(y, h, family, tint):
@@ -397,15 +448,13 @@ def build(S):
         date_text(c + 21 * u, dh, "tm_date", txt),
     ]
 
-    aod = Layer(S)
-    for i in range(12):
-        aod.radial(i * 30, 200, 213, 2.4 if i % 3 == 0 else 1.6, 150 if i % 3 == 0 else 100)
-    aod.ring(106.5, 1.0, 70)
-    images["tm_aodm"] = aod.image()
+    images["tm_aodc"], images["tm_aoda"] = aod_layers(S)
+    # the same digits and date in the same places, a step dimmer (line colour instead of the pale text)
     ambient = [
-        tinted("tm_aodm", *full, line),
-        clock(c - ah / 2 - 16 * u, ah, "tm_aod", line),
-        date_text(c + 23 * u, adh, "tm_aodd", line),
+        tinted("tm_aodc", *full, line),
+        tinted("tm_aoda", *full, accent),
+        clock(c - th / 2 - 16 * u, th, "tm_time", line),
+        date_text(c + 21 * u, dh, "tm_date", line),
     ]
 
     configs, strings = theme_config(THEMES)

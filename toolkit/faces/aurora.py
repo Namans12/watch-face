@@ -57,6 +57,59 @@ def ridge_pts(S, base, amp, seed, step=1):
     return pts
 
 
+def night(S, pad, land, pines):
+    """Always-on: one soft curtain hanging just below the time and a fainter one behind it, built from smooth
+    fields, then the mountains as a pure black silhouette against a low green glow."""
+    k = S / 438
+    W, c = S + 2 * pad, S / 2
+    far = [y for _, y in ridge_pts(S, S * 0.74, S * 0.07, 2)]
+    cols = []
+    for x in range(S):
+        u = (x + pad) / W
+        hems = []
+        # hem height, sway, waves, phase, ray length, strength, noise seed
+        for base, amp, freq, phase, length, peak, seed in ((0.61, 0.045, 1.6, 2.4, 50, 1.0, 9), (0.53, 0.035, 2.2, 0.6, 46, 0.42, 3)):
+            hem = S * base + S * amp * math.sin(u * math.pi * freq + phase)
+            ray = fbm3(u * 26 + seed, 0.3, 0.7, 2, seed=seed)
+            ray = max(0.0, min(1.0, (ray - 0.28) * 2.2))
+            body = fbm3(u * 4 + seed * 0.1, 1.7, 0.2, 2, seed=seed + 5)
+            hems.append((hem, length * k * (0.5 + 1.1 * ray), peak * (0.42 + 0.62 * ray) * (0.6 + 0.8 * body)))
+        cols.append(hems)
+    rnd = random.Random(5)
+    out = Image.new("RGB", (S, S))
+    px = out.load()
+    for x in range(S):
+        calm_x = ((x - c) / (S * 0.37)) ** 4
+        # curtain and glow die away together towards the round edge
+        side = max(0.0, min(1.0, min(x - 28 * k, S - 28 * k - x) / (125 * k)))
+        side = side * side * (3 - 2 * side)
+        for y in range(S):
+            v = 0.0
+            for hem, length, peak in cols[x]:
+                d = hem - y  # above the hem: long soft rays; below it: a short soft skirt
+                v += peak * (math.exp(-(d / length) ** 1.4) if d > 0 else math.exp(-(d / (24 * k)) ** 2))
+            v = min(1.0, v) ** 1.75 * (1 - 0.6 * math.exp(-calm_x - ((y - S * 0.43) / (58 * k)) ** 4))
+            d = far[x] - y
+            glow_v = math.exp(-(max(0.0, d) / (36 * k)) ** 1.6)  # lies on the ridge line, no upper edge
+            r = 17 * v + 8 * glow_v
+            g = 87 * v + 50 * glow_v
+            b = 63 * v + 41 * glow_v
+            t = max(0.0, min(1.0, (math.hypot(x + 0.5 - c, y + 0.5 - c) - 150 * k) / (66 * k)))
+            f = (1 - t * t * (3 - 2 * t)) * side
+            # a pedestal subtracted from the smooth field, not a cut: the light reaches zero with no outline
+            lum = g * f
+            if lum > 10:
+                q = f * (lum - 10) * 255 / 245 / lum
+                n = rnd.random() - 0.5
+                px[x, y] = (max(0, round(r * q + n)), max(0, round(g * q + n)), max(0, round(b * q + n)))
+    out = out.filter(ImageFilter.GaussianBlur(4))  # no step in the glow is left for the eye to find
+    # the black skyline: the ranges, with the tips of the pines standing just proud of the far ridge
+    spikes = Image.new("L", (S, S))
+    spikes.paste(pines, (0, -round(30 * k)))
+    out.paste((0, 0, 0), (0, 0), ImageChops.lighter(land.getchannel("A"), spikes))
+    return out
+
+
 def build(S):
     c = S / 2
     imgs = {}
@@ -97,6 +150,8 @@ def build(S):
                                 (x * k, (ty_ - h * 0.5) * k)], fill=255)
                 x += rt.uniform(w * 1.3, w * 4.5)
         m = m.resize((S, S), Image.LANCZOS)
+        if tree:
+            pines = m
         shade = linear(S, [(0, top), (1, bot)], angle_deg=180, dither=0.8)
         land.alpha_composite(tint(m, shade))
     # thin rim light where the aurora catches the far range
@@ -105,14 +160,11 @@ def build(S):
     land.alpha_composite(down(rim, S))
     imgs["land"] = land
 
-    aod = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    lay, d = canvas(S)
-    d.line([(x * SS, y * SS) for x, y in ridge_pts(S, S * 0.82, S * 0.05, 7)], fill=(50, 110, 100, 255), width=SS)
-    aod.alpha_composite(down(lay, S))
-    imgs["bg_aod"] = aod.convert("RGB")
+    imgs["bg_aod"] = night(S, pad, land, pines)
 
     di, dx, size, t, b = digit_font("au", "Outfit", S * 0.31, wght=300, colour="#f4fffb", to="#9fe6ff")
-    da, dax, sa, _, _ = digit_font("aa", "Outfit", S * 0.31, wght=220, colour="#6f8f92")
+    # always-on: the same glyphs and weight, only dimmer
+    da, dax, sa, _, _ = digit_font("aa", "Outfit", S * 0.31, wght=300, colour="#aebfbb", to="#718f9c")
     imgs.update(di)
     imgs.update(da)
     ty = S * 0.43 - (t + b) / 2       # low enough that 20:00 stays inside the round edge
@@ -131,7 +183,11 @@ def build(S):
             time_text("h:mm", 0, ty, S, size, "au", size),
             text(0, S * 0.765, S, 34, "%s%%", ["[BATTERY_PERCENT]"], size=23, color="#8fd3c4", weight="MEDIUM"),
         ], "active"),
-        group("ambient", S, [full_image("bg_aod", S), time_text("h:mm", 0, ty, S, sa, "aa", sa)], "ambient"),
+        group("ambient", S, [
+            full_image("bg_aod", S),
+            text(0, ty + t - S * 0.12, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#5f8a82", letter_spacing=0.2),
+            time_text("h:mm", 0, ty, S, sa, "aa", sa),
+        ], "ambient"),
     ])
     prev = imgs["bg"].convert("RGBA")
     for k in ("far", "mid", "near"):

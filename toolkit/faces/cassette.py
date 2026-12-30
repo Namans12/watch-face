@@ -251,6 +251,62 @@ def hub_art(S):
     return im.resize((n, n), Image.LANCZOS)
 
 
+def rr_inside(S, b, r, x, y):
+    """Distance from (x, y) in px to the edge of the rounded rectangle b (fractions of S), positive inside."""
+    x0, y0, x1, y1 = [v * S for v in b]
+    r *= S
+    qx = abs(x - (x0 + x1) / 2) - ((x1 - x0) / 2 - r)
+    qy = abs(y - (y0 + y1) / 2) - ((y1 - y0) / 2 - r)
+    return r - math.hypot(max(qx, 0), max(qy, 0)) - min(max(qx, qy), 0)
+
+
+def night_art(S):
+    """Always-on: the same tape in a dark room. Returns (shell light, grey, tinted live by the colourway;
+    label, window frame and badge). One lamp at the upper left; everything else falls to black."""
+    lx, ly = 0.40 * S, 0.10 * S
+
+    def lamp(x, y, reach):
+        return math.exp(-(math.hypot(x - lx, y - ly) / (reach * S)) ** 2)
+
+    def shell(x, y):
+        d = rr_inside(S, SHELL, 0.075, x, y)
+        v = 0.0
+        if d > 0:
+            v = max(0.0, 180 * math.exp(-d / 5.5) * lamp(x, y, 0.64) - 8)
+        return (v, v, v)
+
+    win = (WIN[0] - 0.016, WIN[1] - 0.004, WIN[2] + 0.016, WIN[3] + 0.012)
+
+    def label(x, y):
+        v = 0.0
+        d = rr_inside(S, LABEL, 0.034, x, y)
+        if d > 0:        # the paper's edge catching the light, a breath of its tooth inside
+            v = 66 * math.exp(-d / 3.2) * lamp(x, y, 0.66) + 17 * math.exp(-d / 18) * lamp(x, y, 0.48)
+        col = (v, v * 0.93, v * 0.79)
+        o = rr_inside(S, win, 0.094, x, y)
+        if o > -1:       # the moulded window frame, a real bevel; the recess behind it is black
+            i = rr_inside(S, WIN, 0.084, x, y)
+            t = min(1.0, max(0.0, o + 1))
+            w = 0.0
+            if i <= 1:
+                lit = 0.5 - 0.5 * ((x / S - 0.5) / 0.32 * 0.6 + (y / S - HUB_Y) / 0.10 * 0.4)
+                w = 8 + 60 * min(1.0, max(0.0, lit)) ** 2
+                w *= min(1.0, max(0.0, 1 - i))
+            col = tuple(a * (1 - t) + b * t for a, b in zip(col, (w, w * 0.93, w * 0.80)))
+        return tuple(max(0.0, c - 4) for c in col)
+
+    base = field(S, label, dither=0.8, seed=21).convert("RGBA")
+    cut = Art(S)          # opaque only over the label and the window, so the shell's light stays
+    cut.rr(LABEL, 0.034, fill=(0, 0, 0, 255))
+    cut.rr(win, 0.094, fill=(0, 0, 0, 255))
+    base.putalpha(cut.out().getchannel("A"))
+    a = Art(S)
+    a.rr((0.224, 0.182, 0.292, 0.25), 0.012, fill=(70, 62, 52, 255))
+    a.d.text((0.258 * a.u, 0.216 * a.u), "A", font=font("Outfit", a.u * 0.052, wght=800), fill=(14, 9, 8, 255), anchor="mm")
+    base.alpha_composite(a.out())
+    return field(S, shell, dither=0.8, seed=22).convert("RGBA"), base
+
+
 def glyph_font(name, chars, fnt, colour, hand=False, seed=1):
     """Tight bitmap font; `hand` leans and jitters each letter like a felt-tip label."""
     rnd = random.Random(seed)
@@ -327,10 +383,8 @@ def build(S):
     hand = font("Fraunces", S * 0.064 * 3, wght=500, soft=100, opsz=20)
     chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 "
     hg, hx, hh = glyph_font("ch", chars, hand, "#2b3f7a", hand=True)
-    ag, ax, ah = glyph_font("ca", "0123456789:", font("Outfit", S * 0.232 * 3, wght=250), "#a89c84")
     imgs.update(tg)
     imgs.update(hg)
-    imgs.update(ag)
 
     def ink_mid(fnt):
         _, t, _, b = fnt.getbbox("0123456789")
@@ -350,18 +404,40 @@ def build(S):
     pct_y = round(S * 0.797 - 16)
     pct = lambda dx, dyy, col, al: text(dx, pct_y + dyy, S, 32, "%s%%", ["[BATTERY_PERCENT]"], size=20, color=col, weight="BOLD", alpha=al)
 
-    # always-on: two quiet reels, the time and the date
-    a = Art(S)
-    dim = (122, 112, 96, 255)
-    a.rr((WIN[0], WIN[1] + 0.01, WIN[2], WIN[3]), 0.08, outline=(80, 72, 62, 255), width=0.0035)
-    for cx in HUB_X:
-        a.el(cx, HUB_Y + 0.005, 0.05, outline=dim, width=0.004)
-        for i in range(6):
-            x, y = polar(cx, HUB_Y + 0.005, 0.034, i * 60)
-            x2, y2 = polar(cx, HUB_Y + 0.005, 0.02, i * 60)
-            a.line([(x, y), (x2, y2)], dim, 0.006)
-    imgs["aod"] = a.out()
-    qg, qx, _ = glyph_font("cg", chars, hand, "#8d8372", hand=True)
+    # always-on: the same tape with the lights turned down
+    imgs["nshell"], imgs["nlabel"] = night_art(S)
+    ng = Image.new("L", (S, S), 0)          # stripes: full colour beside the window, fading into the dark at the right
+    ng.putdata([round(32 - 20 * min(1.0, max(0.0, (x / S - 0.12) / 0.62))) for y in range(S) for x in range(S)])
+    hole = Art(S)
+    hole.rr((WIN[0] - 0.016, WIN[1] - 0.004, WIN[2] + 0.016, WIN[3] + 0.012), 0.094, fill=(0, 0, 0, 255))
+    keep = hole.out().getchannel("A").point(lambda v: 255 - v)
+    for i in range(3):
+        st = imgs[f"stripe{i}"]
+        n = ImageChops.multiply(st.convert("RGB"), Image.merge("RGB", [ng] * 3)).convert("RGBA")
+        n.putalpha(ImageChops.multiply(st.getchannel("A"), keep))
+        imgs[f"nstripe{i}"] = n
+    top2 = Art(S)
+    screw(top2, 0.262, 0.11, 0.021, 20)
+    screw(top2, 0.738, 0.11, 0.021, 68)
+    imgs["nscrews"] = top2.out()
+    ag, ax, _ = glyph_font("ca", "0123456789:", big, "#cdbf9d")
+    imgs.update(ag)
+
+    def dimmed(xml, tint_):
+        return xml.replace("<PartImage ", f'<PartImage tintColor="{tint_}" ', 1)
+
+    n = imgs["hub"].width
+    # the spindles as whole parts under the lamp: bright on the upper left, sinking to the lower right
+    fall = linear(n, [(0, "#726e66"), (0.38, "#2a2825"), (1, "#0e0d0c")], angle_deg=135, dither=0.8, seed=23).convert("RGB")
+    hub = ImageChops.multiply(imgs["hub"].convert("RGB"), fall).convert("RGBA")
+    hub.putalpha(imgs["hub"].getchannel("A"))
+    imgs["nhub"] = hub
+    night_hubs = [part_image("nhub", round(cx * S) - n // 2, round(HUB_Y * S) - n // 2, n, n) for cx in HUB_X]
+    def tinted_grey(res):
+        return dimmed(full_image(res, S), "#ff5c5a56")
+
+    night_packs = [dimmed(p, "#ff303030") for p in pack_xml()]
+    qg, qx, _ = glyph_font("cg", chars, hand, "#8c9ccc", hand=True)
     imgs.update(qg)
 
     scene = "\n    ".join([
@@ -380,9 +456,14 @@ def build(S):
             pct(1, 2, "#000000", 150), pct(0, 0, "#fff0d6", 255),
         ], "active"),
         group("ambient", S, [
-            full_image("aod", S),
-            time_text("h:mm", 0, ty, S, ah, "ca", ah),
-            text(date_x - round(S * 0.045), dy, date_w, hh, *date, size=hh, color="#ffffff", family="cg", bitmap=True),
+            tinted("nshell", 0),
+            full_image("nlabel", S),
+            tinted("nstripe0", 1), tinted("nstripe1", 2), tinted("nstripe2", 3),
+            *night_packs,
+            *night_hubs,
+            tinted_grey("nscrews"),
+            time_text("h:mm", 0, ty, S, th, "ca", th),
+            text(date_x, dy, date_w, hh, *date, size=hh, color="#ffffff", family="cg", bitmap=True),
         ], "ambient"),
     ])
 

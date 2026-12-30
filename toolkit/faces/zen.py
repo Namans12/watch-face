@@ -3,7 +3,7 @@ parallel lines and bend into rings round two groups of stones; moss gathers at t
 the hours (a pair at twelve), a small wooden tile carries the date and the hands are dark lacquered wood.
 A single maple leaf circles the garden once a minute. Day, Dusk or Moonlight."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, outline_hand, tinted, shadow_part
+from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, night_hand, tinted, shadow_part
 
 NAME = "Zen Garden"
 CLOCK = "ANALOG"
@@ -339,21 +339,85 @@ def leaf(S):
     return im.resize((S, S), Image.LANCZOS)
 
 
-def ambient(S, big):
-    """Always-on: the stones as dim outlines and twelve small pebbles."""
+def soft_floor(img, floor=6, seed=12):
+    """Bring a dim layer down to true black continuously: subtract a small floor and dither, never a cut."""
+    rgb = img.convert("RGB").point(lambda v: max(0, round((v - floor) * 255 / (255 - floor))))
+    lit = rgb.convert("L").point(lambda v: 255 if v else 0)
+    noise = Image.frombytes("L", img.size, random.Random(seed).randbytes(img.width * img.height)).point(lambda v: 127 + v % 3)
+    grain = ImageChops.add(rgb, Image.merge("RGB", [noise] * 3), 1, -128)
+    out = Image.new("RGBA", img.size, (0, 0, 0, 255))
+    out.paste(grain, (0, 0), lit)
+    return out
+
+
+def night_sand(S, sand_img):
+    """Always-on: dark sand where only the raked ripples near the stones catch the light (tinted live)."""
     u = S / 438
-    a = big.getchannel("A").point(lambda v: 255 if v > 200 else 0)
-    out = Image.new("RGBA", (S, S), (112, 108, 98, 0))
-    out.putalpha(ImageChops.subtract(a, a.filter(ImageFilter.MinFilter(3))))
-    im, d = canvas(S)
-    c = S / 2
+    ridges = sand_img.convert("L").filter(ImageFilter.GaussianBlur(0.7 * u)).point(lambda v: max(0, min(255, (v - 228) * 7)))
+    n = 110
+    m = Image.new("L", (n, n))
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            X, Y = (x + 0.5) * 438 / n, (y + 0.5) * 438 / n
+            best = 0.0
+            for g in GROUPS:
+                for sx, sy, rx, ry, _ in g["stones"]:
+                    d = (math.hypot((X - sx) / rx, (Y - sy) / ry) - 1) * (rx + ry) / 2
+                    t = max(0.0, min(1.0, (d - 6) / (g["reach"] + 22)))
+                    face = 0.74 - 0.26 * ((X - sx) + (Y - sy)) / (math.hypot(X - sx, Y - sy) * 1.414 + 1)
+                    best = max(best, (1 - t * t * (3 - 2 * t)) * face)
+            px[x, y] = int(255 * min(1.0, best))
+    glow_ = ImageChops.multiply(ridges, m.resize((S, S), Image.BICUBIC)).point(lambda v: round(v * 0.55))
+    return soft_floor(Image.merge("RGB", [glow_] * 3))
+
+
+def night_garden(S, garden):
+    """Always-on: the same shaded stones, moss and hour pebbles, dimmed, on a clear layer (tinted live)."""
+    base = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    base.alpha_composite(garden)
+    out = lights_down(base, level=0.70, black=0.0, sat=0.85)
+    # the hour pebbles are the markers: dim each one as a whole, a little lighter than the stones
+    c, u = S / 2, S / 438
+    ring = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(ring)
     for h in range(12):
         x, y = polar(c, c, S * 0.397, h * 30)
-        for ox in ((-8.6 * u, 8.6 * u) if h == 0 else (0,)):
-            r = (5 if h == 0 else 4 if h % 3 == 0 else 2.6) * u
-            d.ellipse([(x + ox - r) * SS, (y - r) * SS, (x + ox + r) * SS, (y + r) * SS], fill=(160, 150, 132, 255))
-    out.alpha_composite(down(im, S))
+        r = (18 if h == 0 else 11) * u
+        d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    out.paste(base.convert("RGB").point(lambda v: round(v * 0.62)).convert("RGBA"), (0, 0), ring)
+    out.putalpha(garden.getchannel("A"))  # stones stay solid; their cast shadows darken the ripples
     return out
+
+
+def night_tray(S, tray_img):
+    """Always-on: only the upper-left shoulder of the wooden tray still catches the light (tinted live)."""
+    base = Image.new("RGBA", (S, S), (0, 0, 0, 255))
+    base.alpha_composite(tray_img)
+    n = 110
+    m = Image.new("L", (n, n))
+    m.putdata([int(255 * max(0.0, -((x + 0.5) * 0.66 + (y + 0.5) * 0.75 - 0.705 * n) / math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) - 0.5) / 0.5)
+               if math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) > n * 0.4 else 0 for y in range(n) for x in range(n)])
+    out = ImageChops.multiply(base.convert("RGB"), Image.merge("RGB", [m.resize((S, S), Image.BICUBIC)] * 3))
+    out = soft_floor(out.point(lambda v: round(v * 0.6)), 8)
+    out.putalpha(out.convert("L").point(lambda v: min(255, v * 24)))
+    return out
+
+
+def night_wood(S, hand_img, lo, hi):
+    """Always-on hand: the same solid wood, lifted, with a warm light along its left edge."""
+    out = night_hand(hand_img, lo=lo, hi=hi, halo=0)
+    out = ImageEnhance.Color(out).enhance(0.62)
+    a = hand_img.getchannel("A")
+    moved = Image.new("L", a.size, 0)
+    moved.paste(a, (max(3, round(S / 146)), 0))
+    edge = ImageChops.subtract(a, moved)
+    warm = Image.new("RGBA", a.size, (232, 198, 154, 255))
+    out.paste(warm, (0, 0), edge.point(lambda v: v * 9 // 10))
+    out.putalpha(a)
+    under = silhouette_shadow(hand_img.filter(ImageFilter.MaxFilter(5)), 1.6, 215)
+    under.alpha_composite(out)
+    return under
 
 
 def build(S):
@@ -362,19 +426,25 @@ def build(S):
     imgs = {"sand": sand(S), "stones": garden, "tray": tray(S), "light": light(S), "tile": date_tile(S), "leaf": leaf(S)}
     lay = _cast(imgs["leaf"], 1, 0, 1.6 * u, 120)
     imgs["leaf_sh"] = lay
-    imgs["hour"], hs = hand(S, S * 0.255, S * 0.046, S * 0.062)
-    imgs["minute"], ms = hand(S, S * 0.385, S * 0.033, S * 0.076)
+    imgs["hour"], _ = hand(S, S * 0.255, S * 0.046, S * 0.062)
+    imgs["minute"], _ = hand(S, S * 0.385, S * 0.033, S * 0.076)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6 * u, 120)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.4 * u, 105)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(186, 160, 134), w=1.6)
-    imgs["minute_aod"] = outline_hand(S, ms, col=(186, 160, 134), w=1.4)
+    # always-on: dark sand, the same stones, and the same wooden hands lifted out of the dark
+    imgs["hour_aod"] = night_wood(S, imgs["hour"], 60, 112)
+    imgs["minute_aod"] = night_wood(S, imgs["minute"], 66, 120)
     imgs["cap"] = metal_cap(S, S * 0.025, [(0, "#1c0c08"), (0.6, "#54291b"), (1, "#c98e6c")], rim="#0d0403")
-    imgs["aod"] = ambient(S, big)
+    imgs["cap_aod"] = ImageEnhance.Color(night_hand(imgs["cap"], lo=44, hi=178, halo=0)).enhance(0.62)
+    imgs["sand_aod"] = night_sand(S, imgs["sand"])
+    imgs["stones_aod"] = night_garden(S, garden)
+    imgs["tray_aod"] = night_tray(S, imgs["tray"])
+    imgs["tile_aod"] = lights_down(imgs["tile"], level=0.55, black=0.04)
 
     wx, wy, ww, wh = _window(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=round(20 * u), color="#fbe9c8", weight="MEDIUM")
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
+    night_date = date.replace('alpha="255"', 'alpha="180"', 1)
     configs, strings = theme_config(THEMES, label="Light")
 
     def glide(res, dx=0, dy=0):
@@ -395,7 +465,16 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("sand_aod", S), 0),
+            tinted(full_image("tray_aod", S), 1),
+            tinted(full_image("stones_aod", S), 1),
+            tinted(full_image("tile_aod", S), 1),
+            night_date,
+            rotating("hour_aod", S, hour_expr),
+            rotating("minute_aod", S, min_expr),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     from mock_face import render

@@ -3,7 +3,8 @@ stereographic projection (tropics, equator, horizon, almucantars, azimuths, uneq
 a pierced rete (off-centre ecliptic ring and curved star pointers) that turns once per sidereal
 day, and a polished limb with Roman hour numerals. Blued-steel hands. Brass, Silver or Verdigris."""
 from faces.lib import *
-from faces.guilloche import shadow, silhouette_shadow, shadow_part, tinted, metal_cap, roman_glyphs, shadow_second, second_hand
+from faces.guilloche import (shadow, silhouette_shadow, shadow_part, tinted, metal_cap, roman_glyphs, shadow_second, second_hand,
+                             night_hand)
 
 NAME = "Astrolabe"
 CLOCK = "ANALOG"
@@ -22,6 +23,7 @@ PLATE = 0.388    # plate radius (the tropic of Capricorn), fraction of S
 STARS = [(279.2, 38.8, 1), (297.7, 8.9, -1), (213.9, 19.2, 1), (201.3, -11.2, -1), (152.1, 12.0, 1),
          (101.3, -16.7, 1), (78.6, -8.2, -1), (79.2, 46.0, 1), (344.4, -29.6 + 9, -1), (37.9, 24.0, 1)]
 ROT = "([DAY_OF_YEAR] * 0.98565 + ([HOUR_0_23] + [MINUTE] / 60 + [SECOND] / 3600) * 15.04107) % 360"
+ROT_AOD = ROT.replace(" + [SECOND] / 3600", "")  # the same turn, stepped once a minute by night
 
 
 def _req(S):
@@ -417,26 +419,83 @@ def cap(S):
     return metal_cap(S, S * 0.024, [(0, "#4a3512"), (0.5, "#b9904a"), (1, "#fff0c2")], rim="#1d1406")
 
 
-def _hand_line(S, prof, col, hole=None):
-    k = 4
-    c = S / 2
-    right, left = _outline(S, 0, prof, [], k=k)
-    im, d = canvas(S, k)
-    d.line(right + left[::-1] + right[:1], fill=col + (255,), width=round(1.4 * k), joint="curve")
-    if hole:
-        r, rad = hole
-        d.ellipse([(c - rad) * k, (c - r - rad) * k, (c + rad) * k, (c - r + rad) * k], outline=col + (255,), width=round(1.2 * k))
-    return down(im, S)
+def _smooth01(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
 
 
-def ambient(S):
+def _night_light(S):
+    """Fixed black veil over the plate and the turning rete: the lamp stands at the upper left, and the brass
+    fades from there into true black, whatever angle the rete is at."""
+    n = S // 3
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * _smooth01((math.hypot((x + 0.5) / n - 0.27, (y + 0.5) / n - 0.25) - 0.07) / 0.55))
+               for y in range(n) for x in range(n)])
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    out.putalpha(m.resize((S, S), Image.BICUBIC))
+    return out
+
+
+def night_plate(S, lines):
+    """The engraved plate by lamplight: a faint sheen at the upper left, the grooves cut dark with a lit lip."""
+    rnd = random.Random(31)
+    lip = ImageChops.offset(lines, 1, 1).load()
+    cut = lines.load()
+    R = S * PLATE
+
+    def f(x, y):
+        r = math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2)
+        if r > R:
+            return 0
+        d = math.hypot((x - 0.32 * S) / S, (y - 0.30 * S) / S)
+        pool = _smooth01(1 - d / 0.33)
+        v = pool * (22 + 44 * lip[x, y] / 255 - 24 * cut[x, y] / 255) - 5
+        return max(0, min(255, int(v + rnd.random())))
+
+    g = Image.new("L", (S, S))
+    g.putdata([f(x, y) for y in range(S) for x in range(S)])
+    return g.convert("RGB")
+
+
+def night_limb(S, scale):
+    """The limb by night: its brass and degree scale catch the light at the upper left only, and the Roman
+    numerals are filled with lit brass all the way round."""
     c = S / 2
-    out = roman_glyphs(S, {0: "XII", 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII",
-                           8: "VIII", 9: "IX", 10: "X", 11: "XI"}, S * 0.4335, S * 0.052, ink=(130, 108, 70), weight=300)
-    im, d = canvas(S)
-    r = S * PLATE
-    d.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], outline=(78, 64, 40, 255), width=SS)
-    out.alpha_composite(down(im, S))
+    r0 = S * PLATE
+    lamp = math.radians(-135)
+    rnd = random.Random(32)
+    tab = [rnd.uniform(-1, 1) for _ in range(S * 2)]
+    ink = scale.convert("RGB").convert("L").load()
+    alpha = scale.getchannel("A").load()
+
+    def f(x, y):
+        dx, dy = x + 0.5 - c, y + 0.5 - c
+        r = math.hypot(dx, dy)
+        if r < r0 or r > c:
+            return 0
+        glint = max(0.0, math.cos(math.atan2(dy, dx) - lamp)) ** 4
+        # brightest on the two bevels, soft across the face of the ring
+        bevel = math.exp(-((r - r0 - 3) / 3.5) ** 2) + 0.6 * math.exp(-((r - c + 3) / 4.0) ** 2)
+        v = glint * (18 + 84 * bevel + 5 * tab[int(r * 1.5) % len(tab)])
+        a = alpha[x, y] / 255
+        v *= 1 - a * (1 - min(1.0, ink[x, y] / 190))
+        return max(0, min(255, int(v - 5 + rnd.random())))
+
+    g = Image.new("L", (S, S))
+    g.putdata([f(x, y) for y in range(S) for x in range(S)])
+    out = g.convert("RGBA")
+    out.putalpha(_disc_mask(S, S * 0.5, r0))
+    nums = roman_glyphs(S, {0: "XII", 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII",
+                            8: "VIII", 9: "IX", 10: "X", 11: "XI"}, S * 0.4335, S * 0.057, weight=640)
+    lit = Image.new("RGBA", (S, S), (172, 172, 172, 0))
+    lit.putalpha(nums.getchannel("A"))
+    out.alpha_composite(lit)
+    return out
+
+
+def night_rete(rete):
+    out = rete.convert("RGB").point([round(255 * max(0.0, v / 255 - 0.25) / 0.75 * 0.52) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(rete.getchannel("A"))
     return out
 
 
@@ -451,9 +510,13 @@ def build(S):
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6, 150)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.8, 140)
     imgs["cap"] = cap(S)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = _hand_line(S, hp, (184, 160, 112), hole)
-    imgs["minute_aod"] = _hand_line(S, mp, (184, 160, 112))
+    imgs["aod_plate"] = night_plate(S, lines)
+    imgs["aod_rete"] = night_rete(imgs["rete"])
+    imgs["aod_veil"] = _night_light(S)
+    imgs["aod_limb"] = night_limb(S, imgs["scale"])
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=80, hi=222)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=80, hi=222)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=40, hi=170, halo=0)
 
     def turning(res, dx=0, dy=0):
         return shadow_part(res, S, ROT, dx, dy)
@@ -480,7 +543,14 @@ def build(S):
             second_hand(S, sec_len - 1, sec_tail - 1, "#1f3f94", width=2.0, cw=(5 * u, sec_tail - 6 * u)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_plate", S), 0),
+            tinted(shadow_part("aod_rete", S, ROT_AOD, 0, 0), 2),
+            full_image("aod_veil", S),
+            tinted(full_image("aod_limb", S), 3),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

@@ -3,16 +3,16 @@ lines, lichen in the sheltered places and a raised bronze gnomon at the centre. 
 gnomon's long soft shadow, the minute a slim bronze pointer and the seconds a small sun that travels
 a groove in the rim. Limestone, Bronze or Slate."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, tinted, shadow_part
+from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, tinted, shadow_part, night_hand
 
 NAME = "Sundial"
 CLOCK = "ANALOG"
 
-# plate, pointer, cast shadow, first growth, second growth
+# plate, pointer, cast shadow, first growth, second growth, pointer by moonlight, shadow blade by moonlight
 THEMES = [
-    ("Limestone", ["#f3e6c6", "#c08c46", "#201a26", "#a7b07c", "#d9a441"]),
-    ("Bronze", ["#c4996a", "#ffe6ac", "#1c0f08", "#6fb59c", "#a7d3bc"]),
-    ("Slate", ["#a3aebb", "#f2d596", "#080c14", "#a9b7a2", "#d3cfa4"]),
+    ("Limestone", ["#f3e6c6", "#c08c46", "#201a26", "#a7b07c", "#d9a441", "#f2b866", "#dbe4ff"]),
+    ("Bronze", ["#c4996a", "#ffe6ac", "#1c0f08", "#6fb59c", "#a7d3bc", "#ffdc8c", "#e2f4ee"]),
+    ("Slate", ["#a3aebb", "#f2d596", "#080c14", "#a9b7a2", "#d3cfa4", "#f6d488", "#d2e2ff"]),
 ]
 
 LABELS = ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
@@ -322,23 +322,82 @@ def sun(S):
     return out
 
 
-def outline(S, seg, col, w=1.5):
+def moon(S, cx, cy, reach, peak, power=1.4):
+    """A pool of moonlight as an L map, dithered so that it dies into black without an edge."""
     c = S / 2
-    im, d = canvas(S)
-    pts = [(c - hw, c - r) for r, hw in seg] + [(c + hw, c - r) for r, hw in reversed(seg)]
-    d.line([(x * SS, y * SS) for x, y in pts + pts[:1]], fill=col + (255,), width=round(w * SS), joint="curve")
-    return down(im, S)
+    n = 219
+    z = S / n
+    rnd = random.Random(9)
+    v = []
+    for y in range(n):
+        for x in range(n):
+            q = math.hypot((x + 0.5) * z - c - cx * S, (y + 0.5) * z - c - cy * S) / (reach * S)
+            v.append(int(max(0.0, peak * max(0.0, 1 - q * q) ** power + rnd.random() * 1.6 - 1.2)))
+    m = Image.new("L", (n, n))
+    m.putdata(v)
+    return m.resize((S, S), Image.BICUBIC)
 
 
-def ambient(S):
-    """Always-on: the numerals in a dim stone tone, the two chapter circles and the boss."""
+def night_stone(S, stone):
+    """The plate itself by moonlight (grey, tinted with the plate): a soft patch of its own weathered
+    grain towards the upper left, and the moulded rim catching the light along the same side."""
     c = S / 2
-    out = white(down(numeral_mask(S, 3, 0.054), S), (146, 134, 112))
-    im, d = canvas(S)
-    for r, col in ((S * 0.437, (84, 76, 62)), (S * 0.318, (70, 64, 52)), (S * 0.070, (146, 120, 80)), (S * 0.040, (146, 120, 80))):
-        d.ellipse(E(c, c, r, SS), outline=col + (255,), width=round(1.2 * SS))
-    out.alpha_composite(down(im, S))
+    g = stone.convert("L").point([max(0, min(255, round(160 + (v - 190) * 2.4))) for v in range(256)])
+    face = ImageChops.multiply(g, moon(S, -0.07, -0.09, 0.27, 38))
+    cuts = engraving(S)  # the hour lines and chapter cuts stay incised, seen only where the light falls
+    groove = ImageChops.multiply(cuts.getchannel("A"), cuts.convert("L").point(lambda v: 255 if v < 128 else 0))
+    face = ImageChops.multiply(face, groove.point(lambda v: 255 - v * 3 // 4))
+    n = 219
+    z = S / n
+    v = []
+    for y in range(n):
+        for x in range(n):
+            dx, dy = (x + 0.5) * z - c, (y + 0.5) * z - c
+            r = math.hypot(dx, dy)
+            along = max(0.0, min(1.0, (-0.64 * dx - 0.77 * dy) / max(r, 1)))
+            v.append(int(255 * 0.40 * along ** 6 * smooth(S * 0.462, S * 0.488, r)))
+    w = Image.new("L", (n, n))
+    w.putdata(v)
+    rim = ImageChops.multiply(stone.convert("L"), w.resize((S, S), Image.BICUBIC))
+    out = ImageChops.lighter(face, rim)
+    return Image.merge("RGBA", (out, out, out, stone.getchannel("A")))
+
+
+def night_numerals(S):
+    """The incised hours, same size and place, their floors filled with moonlight."""
+    g = Image.new("RGB", (64, 64))
+    g.putdata([tuple(int(a + (b - a) * smooth(30, 96, x + y)) for a, b in zip((144, 144, 140), (96, 96, 98)))
+               for y in range(64) for x in range(64)])
+    out = g.resize((S, S), Image.BICUBIC).convert("RGBA")
+    m = numeral_mask(S, 4)
+    d = ImageDraw.Draw(m)
+    c = S / 2
+    for h in range(12):  # the half-hour lozenges
+        a = h * 30 + 15
+        d.polygon([tuple(v * 4 for v in polar(c, c, S * r, a + da)) for r, da in ((0.392, 0), (0.372, 1.25), (0.352, 0), (0.372, -1.25))], fill=120)
+    out.putalpha(down(m, S))
     return out
+
+
+def dimmed(im, k):
+    """A part turned down as a whole, alpha kept."""
+    out = im.convert("RGB").point([round(v * k) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def blade(S, seg):
+    """The gnomon's shadow, same outline, turned to moonlight for the dark: a solid ridged wedge
+    (grey, tinted), so the hour stays unmistakable on black."""
+    c = S / 2
+    k = 4
+    a = Image.new("L", (S * k, S * k), 0)
+    ImageDraw.Draw(a).polygon([(x * k, y * k) for x, y in
+                               [(c - hw, c - r) for r, hw in seg] + [(c + hw, c - r) for r, hw in reversed(seg)]], fill=255)
+    g = Image.new("L", a.size, 255)
+    ImageDraw.Draw(g).rectangle([c * k, 0, S * k, S * k], fill=198)
+    ImageDraw.Draw(g).line([(c * k, (c - seg[0][0]) * k), (c * k, c * k)], fill=255, width=round(1.4 * k))
+    return down(Image.merge("RGBA", (g, g, g, a)), S)
 
 
 def build(S):
@@ -347,11 +406,18 @@ def build(S):
     imgs = {"plate": plate(S), "cuts": engraving(S), "lichen": a, "lichen2": b, "gnomon": gnomon(S), "sun": sun(S)}
     seg = shadow_profile(S)
     imgs["hour"] = cast(S, seg)
-    imgs["minute"], imgs["minute_edge"], ms = pointer(S)
+    imgs["minute"], imgs["minute_edge"], _ = pointer(S)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute_edge"], 3.0 * u, 115)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline(S, seg, (206, 182, 130), 1.7)
-    imgs["minute_aod"] = outline(S, ms, (206, 182, 130), 1.4)
+    # always-on: the same dial by moonlight
+    imgs["aod_stone"] = night_stone(S, imgs["plate"])
+    imgs["aod_lichen"] = dimmed(a, 0.16)
+    imgs["aod_numerals"] = night_numerals(S)
+    imgs["aod_gnomon"] = dimmed(gnomon(S), 0.40)
+    imgs["hour_aod"] = blade(S, seg)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=170, hi=255, halo=0)
+    imgs["minute_aod_edge"] = imgs["minute_edge"]
+    imgs["hour_aod_sh"] = silhouette_shadow(imgs["hour_aod"], 2.6 * u, 220)
+    imgs["minute_aod_sh"] = silhouette_shadow(imgs["minute_edge"], 2.6 * u, 220)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -369,7 +435,17 @@ def build(S):
             full_image("gnomon", S),
             part_image("sun", 0, 0, S, S, inner=SECOND_GLIDE),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_stone", S), 0),
+            tinted(full_image("aod_lichen", S), 3),
+            full_image("aod_numerals", S),
+            rotating("hour_aod_sh", S, hour_expr),
+            tinted(rotating("hour_aod", S, hour_expr), 6),
+            rotating("minute_aod_sh", S, min_expr),
+            tinted(rotating("minute_aod_edge", S, min_expr), 2),
+            tinted(rotating("minute_aod", S, min_expr), 5),
+            full_image("aod_gnomon", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

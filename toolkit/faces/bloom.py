@@ -3,6 +3,10 @@
 open and at 12 the whole flower is in bloom; the petal for the current hour carries a soft
 halo. Petals shade from coral through magenta to violet around the dial. A hairline
 minute ring traces the rim; the time sits in the heart in soft Fraunces."""
+import random
+
+from PIL import ImageFilter
+
 from faces.lib import *
 
 NAME = "Bloom"
@@ -33,6 +37,36 @@ def petal_points(S, n, r0, r1, wid, steps=60):
 def crop(im):
     bb = im.getchannel("A").getbbox()
     return im.crop(bb), bb
+
+
+def low_petal(S, n, colour, peak, power):
+    """Always-on petal: soft light toward the tip, folded along the midrib, lit from the upper left,
+    falling continuously to black at the base. Returns a full-canvas RGBA."""
+    c = S / 2
+    m = Image.new("L", (S * SS, S * SS), 0)
+    ImageDraw.Draw(m).polygon(petal_points(S, n % 12, R0, R1, WID), fill=255)
+    m = m.resize((S, S), Image.LANCZOS).filter(ImageFilter.GaussianBlur(1.1))
+    a = math.radians(n * 30 - 90)
+    ux, uy = math.cos(a), math.sin(a)
+    lum = 0.299 * colour[0] + 0.587 * colour[1] + 0.114 * colour[2]
+    rnd = random.Random(n)
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    px, mp = im.load(), m.load()
+    x0, y0, x1, y1 = m.getbbox()
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if not mp[x, y]:
+                continue
+            dx, dy = x + 0.5 - c, y + 0.5 - c
+            u = max(0.0, min(1.0, ((dx * ux + dy * uy) / S - R0) / (R1 - R0)))
+            across = (-dx * uy + dy * ux) / (WID * S / 2)
+            side = max(-1.0, min(1.0, across * (uy - ux) * 0.707))  # > 0 on the half facing the upper left
+            fold = 1 - 0.14 * math.exp(-(across / 0.16) ** 2)
+            v = peak * u ** power * (0.78 + 0.34 * side) * fold * mp[x, y] / 255 - 3
+            al = v * 255 / lum + rnd.random() - 0.5
+            if v > 0 and al >= 1:
+                px[x, y] = colour + (min(255, int(al)),)
+    return im
 
 
 def build(S):
@@ -101,15 +135,18 @@ def build(S):
                 prev.alpha_composite(blur)
             prev.alpha_composite(pet)
 
-    aod = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    al, ad = canvas(S)
-    for n in range(12):
-        ad.polygon(petal_points(S, n, R0, R1, WID), outline=(110, 70, 110, 255), width=int(1 * SS))
-    aod.alpha_composite(down(al, S))
-    imgs["aod"] = aod
+    closed, low_parts = Image.new("RGBA", (S, S), (0, 0, 0, 0)), []
+    for n in range(1, 13):
+        base = tuple(int(v) for v in ramp(DAY, (n - 1) / 11))
+        closed.alpha_composite(low_petal(S, n, base, 40, 1.4))  # the whole flower stays, barely
+        for key, peak, alpha in ((f"a{n}", 90, f"[HOUR_1_12] &gt; {n} ? 255 : 0"), (f"n{n}", 138, f"[HOUR_1_12] == {n} ? 255 : 0")):
+            spr, bb = crop(low_petal(S, n, base, peak, 2.4))
+            imgs[key] = spr
+            low_parts.append(part_image(key, bb[0], bb[1], spr.width, spr.height, inner=f'<Transform target="alpha" value="{alpha}"/>'))
+    imgs["aod"] = closed
 
     di, dx, size, t, b = digit_font("bt", "Fraunces", S * 0.15, wght=320, colour="#fff4ee", to="#ffc2d6", opsz=72, soft=100)
-    da, dax, sa, _, _ = digit_font("ba", "Fraunces", S * 0.15, wght=260, colour="#8d7f92", opsz=72, soft=100)
+    da, dax, sa, _, _ = digit_font("ba", "Fraunces", S * 0.15, wght=320, colour="#d6ccc9", to="#c59aab", opsz=72, soft=100)
     imgs.update(di)
     imgs.update(da)
     ty = c - (t + b) / 2 - S * 0.03
@@ -121,8 +158,9 @@ def build(S):
             text(0, ty + b + S * 0.004, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#e7a9c6", letter_spacing=0.16),
         ], "active"),
         group("ambient", S, [
-            full_image("aod", S),
+            full_image("aod", S), *low_parts,
             time_text("h:mm", 0, ty, S, sa, "ba", sa),
+            text(0, ty + b + S * 0.004, S, 30, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=20, color="#9a7288"),
         ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "bitmap_fonts": dx + "\n    " + dax, "preview": prev.convert("RGB")}

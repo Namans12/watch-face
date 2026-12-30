@@ -4,6 +4,7 @@ patches; every band carries its own sheen and catches the light according to its
 Slim polished dauphine hands, faceted applied batons, no numerals."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand, shadow_part, silhouette_shadow
 
 NAME = "Meteorite"
 CLOCK = "ANALOG"
@@ -115,6 +116,8 @@ def meteorite(S):
             r = math.hypot(x - c, y - c) / c
             v *= 0.88 + 0.30 * math.exp(-(((x - LX) ** 2 + (y - LY) ** 2) / (0.6 * N) ** 2))
             v *= 1 - 0.34 * _smooth(0.55, 1.0, r)
+            calm = 1 - _smooth(0.50, 0.90, r)  # a quieter field where the hands travel
+            v += (0.25 - v) * 0.30 * calm
             px[x, y] = int(max(0, min(215, v * 330)))
     im = im.resize((S, S), Image.LANCZOS)
     return im.convert("RGB")
@@ -159,7 +162,7 @@ def _poly_fill(im, pts, fill_img):
     im.paste(fill_img, (0, 0), mask)
 
 
-def dauphine(S, L, w, tail, shoulder=0.2):
+def dauphine(S, L, w, tail, shoulder=0.2, edge=True):
     """Polished dauphine hand pointing at 12: two facets with reflective banding along the length."""
     c = S / 2
     im, d = canvas(S)
@@ -173,25 +176,49 @@ def dauphine(S, L, w, tail, shoulder=0.2):
         return _met(0.80 + 0.16 * math.sin(t * 8 + 0.6) + 0.2 * math.exp(-((t - 0.3) / 0.07) ** 2) - 0.12 * t)
 
     def shade(t):
-        return _met(0.16 + 0.1 * math.sin(t * 7 + 2.0) + 0.06 * math.exp(-((t - 0.62) / 0.1) ** 2))
+        return _met(0.40 + 0.1 * math.sin(t * 7 + 2.0) + 0.06 * math.exp(-((t - 0.62) / 0.1) ** 2))
     _poly_fill(im, P(tip, ls, lt, ct), _grad_fill(im.size, y0, y1, lit))
     _poly_fill(im, P(tip, rs, rt, ct), _grad_fill(im.size, y0, y1, shade))
     d.line(P(ct, tip, ls, lt), fill=(255, 255, 255, 255), width=max(1, int(0.9 * SS)))
     d.line(P(tip, rs, rt), fill=(70, 74, 82, 255), width=max(1, int(0.8 * SS)))
     d.line(P((c, c - L * 0.97), (c, c - L * 0.45)), fill=(255, 255, 255, 255), width=max(1, int(0.8 * SS)))
     out = down(im, S)
-    ol = Image.new("RGBA", out.size, (0, 0, 0, 0))
-    ol.paste((8, 10, 14, 200), (0, 0), out.getchannel("A").filter(ImageFilter.MaxFilter(3)))
+    if not edge:
+        return out
+    a = out.getchannel("A")
+    ol = Image.new("RGBA", out.size, (0, 0, 0, 0))  # soft dark surround, then a firm dark edge
+    ol.paste((4, 5, 8, 140), (0, 0), a.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(2.0)))
+    firm = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    firm.paste((6, 8, 12, 215), (0, 0), a.filter(ImageFilter.MaxFilter(5)))
+    ol.alpha_composite(firm)
     ol.alpha_composite(out)
-    return _shadow(ol, 1, 3, 2.6, 170)
+    return ol
 
 
-def hand_outline(S, L, w, tail, shoulder=0.2, col=(128, 130, 138)):
+# ---------------------------------------------------------------- always-on: the same crystal by moonlight
+
+def night_crystal(S, dial):
+    """The same lamellae (grey, tinted live), catching a cold light facet by facet: straight-edged crystal
+    faces that meet each other, a few bright, some faint, the rest and everything further out black."""
     c = S / 2
-    im, d = canvas(S)
-    pts = [(c, c - L), (c + w / 2, c - L * shoulder), (c + w * 0.2, c + tail), (c - w * 0.2, c + tail), (c - w / 2, c - L * shoulder)]
-    d.polygon([(x * SS, y * SS) for x, y in pts], outline=col + (255,), width=int(1.5 * SS))
-    return down(im, S)
+    # facet centre (share of the radius), strength, direction of its sheen
+    facets = [(-0.34, -0.36, 1.0, 0.9), (0.10, -0.48, 0.34, 2.6), (-0.60, 0.06, 0.20, 2.0), (-0.06, -0.04, 0.62, 0.3),
+              (0.42, -0.24, 0.0, 0.0), (0.34, 0.24, 0.80, 1.7), (-0.30, 0.34, 0.0, 0.0), (0.04, 0.50, 0.42, 0.7),
+              (0.64, 0.10, 0.22, 2.4), (-0.70, -0.52, 0.0, 0.0), (0.52, -0.62, 0.0, 0.0), (0.62, 0.62, 0.0, 0.0),
+              (-0.56, 0.62, 0.0, 0.0)]
+
+    def f(x, y):
+        dx, dy = (x - c) / c, (y - c) / c
+        near = sorted(((dx - fx) ** 2 + (dy - fy) ** 2, i) for i, (fx, fy, _, _) in enumerate(facets))[:2]
+        fx, fy, amp, a = facets[near[0][1]]
+        sheen = 0.72 + 0.28 * max(-1.0, min(1.0, ((dx - fx) * math.cos(a) + (dy - fy) * math.sin(a)) / 0.22))
+        reach = 1 - _smooth(0.26, 0.74, math.hypot(dx + 0.08, dy + 0.08))
+        edge = _smooth(0.0, 0.02, math.sqrt(near[1][0]) - math.sqrt(near[0][0]))
+        v = 214 * amp * sheen * reach * (0.55 + 0.45 * edge)
+        return (v, v, v)
+    light = field(S, f, dither=0).getchannel("R")
+    bands = dial.convert("L").point(lambda v: round(250 * max(0.0, min(1.0, (v - 64) / 96))))
+    return ImageChops.multiply(bands, light).point(lambda v: 0 if v < 11 else v).convert("RGB")
 
 
 def baton(d, S, ang, r0, r1, w):
@@ -212,12 +239,16 @@ def baton(d, S, ang, r0, r1, w):
     d.line(P(L1, R1), fill=(255, 255, 255, 235), width=max(1, int(0.8 * SS)))
 
 
-def indices(S):
+def down_batons(S):
     lay, d = canvas(S)
     for h in range(12):
         long = h % 3 == 0
         baton(d, S, h * 30, S * (0.372 if long else 0.392), S * 0.452, S * (0.0125 if long else 0.0095))
-    out = down(lay, S)
+    return down(lay, S)
+
+
+def indices(S):
+    out = down_batons(S)
     ol = Image.new("RGBA", out.size, (0, 0, 0, 0))
     ol.paste((8, 10, 14, 190), (0, 0), out.getchannel("A").filter(ImageFilter.MaxFilter(3)))
     ol.alpha_composite(out)
@@ -306,6 +337,8 @@ def _preview(S, imgs, theme, hh=10, mm=8, ss=32):
     out.alpha_composite(_mul(imgs["track"], cols[3]))
     out.alpha_composite(_mul(imgs["indices"], cols[1]))
     for key, ang in (("hour", (hh % 12 + mm / 60) * 30), ("minute", (mm + ss / 60) * 6)):
+        sh = imgs[key + "_sh"].rotate(-ang, resample=Image.BICUBIC, center=(S / 2, S / 2))
+        out.alpha_composite(ImageChops.offset(sh, 2, 4))
         out.alpha_composite(_mul(imgs[key], cols[1]).rotate(-ang, resample=Image.BICUBIC, center=(S / 2, S / 2)))
     out.alpha_composite(_mul(imgs["cap"], cols[1]))
     return out.convert("RGB")
@@ -314,18 +347,18 @@ def _preview(S, imgs, theme, hh=10, mm=8, ss=32):
 def build(S):
     c = S / 2
     imgs = {"dial": meteorite(S), "rehaut": rehaut(S), "track": dial_track(S), "indices": indices(S), "cap": cap(S)}
-    imgs["hour"] = dauphine(S, S * 0.265, S * 0.034, S * 0.05)
-    imgs["minute"] = dauphine(S, S * 0.42, S * 0.026, S * 0.06, shoulder=0.16)
+    imgs["hour"] = dauphine(S, S * 0.265, S * 0.038, S * 0.05)
+    imgs["minute"] = dauphine(S, S * 0.42, S * 0.030, S * 0.06, shoulder=0.16)
 
-    ai, ad = canvas(S)
-    for h in range(12):
-        r0, r1 = S * 0.415, S * 0.452
-        x0, y0 = polar(c, c, r0, h * 30)
-        x1, y1 = polar(c, c, r1, h * 30)
-        ad.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(104, 106, 114, 255), width=int((2.0 if h % 3 == 0 else 1.4) * SS))
-    imgs["aod"] = down(ai, S)
-    imgs["hour_aod"] = hand_outline(S, S * 0.265, S * 0.034, S * 0.05)
-    imgs["minute_aod"] = hand_outline(S, S * 0.42, S * 0.026, S * 0.06, shoulder=0.16)
+    imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 3.0, 165)
+    imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 3.0, 165)
+
+    # always-on: a few facets in cold light, solid silver hands and batons
+    imgs["aod_dial"] = night_crystal(S, imgs["dial"])
+    imgs["aod_marks"] = night_hand(down_batons(S), lo=80, hi=178, halo=0)
+    imgs["hour_aod"] = night_hand(dauphine(S, S * 0.265, S * 0.038, S * 0.05, edge=False), lo=140, hi=240, halo=225)
+    imgs["minute_aod"] = night_hand(dauphine(S, S * 0.42, S * 0.030, S * 0.06, shoulder=0.16, edge=False), lo=140, hi=240, halo=225)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=90, hi=210, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -336,11 +369,19 @@ def build(S):
             full_image("rehaut", S),
             _tinted(full_image("track", S), 3),
             _tinted(full_image("indices", S), 1),
+            shadow_part("hour_sh", S, hour_expr),
+            shadow_part("minute_sh", S, min_expr),
             _tinted(rotating("hour", S, hour_expr), 1),
             _tinted(rotating("minute", S, min_expr), 1),
             seconds_hand(S, cfg(2)),
             _tinted(full_image("cap", S), 1),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            _tinted(full_image("aod_dial", S), 0),
+            _tinted(full_image("aod_marks", S), 1),
+            _tinted(rotating("hour_aod", S, hour_expr), 1),
+            _tinted(rotating("minute_aod", S, "[MINUTE] * 6"), 1),
+            _tinted(full_image("cap_aod", S), 1),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "preview": _preview(S, imgs, THEMES[0]), "configs": configs, "strings": strings}

@@ -10,6 +10,7 @@ import math
 import random
 
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Crucible"
 CLOCK = "ANALOG"
@@ -382,7 +383,7 @@ def hardware(A):
     """Straps across the seams, screws, markers and the porthole collar."""
     im = A.layer()
     N = A.N
-    ti = _turned(A, 77, 146, 30, 92)
+    ti = _turned(A, 77, 108, 22, 62)
     # straps bolted across each seam at the step
     for a in SEAMS:
         def p(r, da, a=a):
@@ -392,13 +393,13 @@ def hardware(A):
         m = A.poly(pts)
         _soft(im, m, (0, 0, 0), 220, 2.6 * A.s, (int(2.6 * A.s), int(3.6 * A.s)))
         _paint(im, m, ti)
-        _bevel(im, m, 1.8 * A.s, 220, 220)
+        _bevel(im, m, 1.8 * A.s, 135, 220)
         d = ImageDraw.Draw(im)
         for r in (144.5, 151.5):
             d.line([A.pt(r, a - 4), A.pt(r, a + 4)], fill=(20, 26, 32, 255), width=int(2.0 * A.s))
-            d.line([A.pt(r - 1.6, a - 4), A.pt(r - 1.6, a + 4)], fill=(220, 228, 236, 150), width=int(0.8 * A.s))
+            d.line([A.pt(r - 1.6, a - 4), A.pt(r - 1.6, a + 4)], fill=(220, 228, 236, 90), width=int(0.8 * A.s))
         for da in (-7.6, 7.6):
-            _bolt(A, im, *polar(219, 219, 148, a + da), 4.6, a + da * 3)
+            _bolt(A, im, *polar(219, 219, 148, a + da), 4.0, a + da * 3)
     # two screws in each plate
     for i in range(5):
         for da in (-17, 17):
@@ -609,7 +610,7 @@ def _sword(L, w, neck, tail):
     return [(0, -L), (w * 0.52, -L + 17), (w / 2, -L * 0.60), (neck / 2, -L * 0.16), (neck / 2 + 1.6, tail - 6), (neck / 2 - 0.6, tail), (0, tail)]
 
 
-def hand(A, L, w, neck, tail, slot, lume, aod=False):
+def hand(A, L, w, neck, tail, slot, lume):
     c = 219.0
     half = _sword(L, w, neck, tail)
     left = [(c - x, c + y) for x, y in half]
@@ -617,13 +618,10 @@ def hand(A, L, w, neck, tail, slot, lume, aod=False):
     whole = A.poly(right + left[::-1])
     cut = A.mask()
     s0, s1 = slot
-    A.poly([(c - 1.0, c - s0), (c + 1.0, c - s0), (c + w * 0.23, c - s1 + 5), (c, c - s1), (c - w * 0.23, c - s1 + 5)], cut)
+    o = neck / 2 - 2.0  # open shaft, so the core shows through
+    A.poly([(c - o, c - 15), (c - o, c - s0), (c - w * 0.23, c - s1 + 5), (c, c - s1), (c + w * 0.23, c - s1 + 5), (c + o, c - s0),
+            (c + o, c - 15)], cut)
     im = A.layer()
-    if aod:
-        edge = ImageChops.subtract(whole, whole.filter(ImageFilter.MinFilter(2 * int(1.3 * A.s) + 1)))
-        _paint(im, edge, (150, 164, 172))
-        _paint(im, A.poly([(c - 1.6, c - lume[0]), (c + 1.6, c - lume[0]), (c + 1.6, c - lume[1]), (c - 1.6, c - lume[1])]), (150, 190, 176))
-        return A.down(im)
     body = ImageChops.subtract(whole, cut)
     # dark keyline so the hand stands off both the plasma and the plates
     key = body.filter(ImageFilter.MaxFilter(2 * int(1.2 * A.s) + 1))
@@ -670,27 +668,83 @@ def second_art(A):
 def hub(A):
     im = A.layer()
     c = 219.0
-    cap = A.disc(12.5)
+    cap = A.disc(10.0)
     _soft(im, cap, (0, 0, 0), 200, 2.6 * A.s, (int(2.6 * A.s), int(3.6 * A.s)))
     _paint(im, cap, _turned(A, 8, 150, 24, 110))
     _bevel(im, cap, 2.0 * A.s, 240, 230)
-    _bolt(A, im, c, c, 7.0, 0)
+    _bolt(A, im, c, c, 5.6, 0)
     return A.down(im)
 
 
 # ---------------------------------------------------------------- always-on
 
-def ambient(A):
-    im = A.layer()
-    d = ImageDraw.Draw(im)
-    for h in range(12):
-        major = h % 3 == 0
-        for o in ((-2.0, 2.0) if h == 0 else (0.0,)):
-            d.line([A.pt(166 if major else 174, h * 30 + o), A.pt(187, h * 30 + o)], fill=(150, 176, 170, 255), width=int((3.0 if major else 2.0) * A.s))
-    d.arc([(219 - 86) * A.s, (219 - 86) * A.s, (219 + 86) * A.s, (219 + 86) * A.s], 0, 360, fill=(64, 76, 86, 255), width=int(1.2 * A.s))
-    for i in range(5):
-        d.line([(x * A.s, y * A.s) for x, y in plate_outline(i, R_PL0 + 6, 150, GAP + 4)[:61]], fill=(52, 66, 76, 255), width=int(1.2 * A.s))
-    return A.down(im)
+def _weight(S, fn):
+    """A fixed light map: fn(r in 438-px units, clock degrees) -> 0..1."""
+    n = S // 2
+    out = []
+    for y in range(n):
+        dy = (y + 0.5) * 438 / n - 219
+        for x in range(n):
+            dx = (x + 0.5) * 438 / n - 219
+            out.append(max(0, min(255, int(255 * fn(math.hypot(dx, dy), math.degrees(math.atan2(dx, -dy)) % 360)))))
+    m = Image.new("L", (n, n))
+    m.putdata(out)
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _lamp(a):
+    """1 towards the upper left, 0 towards the lower right."""
+    return 0.5 + 0.5 * math.cos(math.radians(a - 315))
+
+
+def _fade(L, floor):
+    """A smooth field less a small floor, lightly dithered, so it reaches black with no visible rim."""
+    v = L.point([max(0, x - floor) for x in range(256)])
+    speckle = _noise(L.width, L.height, 91).point([126 + x % 5 for x in range(256)])
+    return ImageChops.multiply(ImageChops.add(v, speckle, 1.0, -128), v.point(lambda x: 255 if x > 2 else x * 85))
+
+
+def night_plates(S, enamel, light):
+    """(enamel sheen to be tinted, lit chamfers of the five plates), dying away from the porthole."""
+    w = _weight(S, lambda r, a: (1 - _sm(102, 140, r)) * (0.45 + 0.55 * _lamp(a)))
+    a = enamel.getchannel("A")
+    grey = _fade(ImageChops.multiply(enamel.convert("L"), w).point([round(v * 0.44) for v in range(256)]), 13)
+    sheen = Image.merge("RGB", [grey] * 3).convert("RGBA")
+    sheen.putalpha(a)
+    # only what the light adds: the bright side of each machined edge
+    lit = Image.new("L", light.size, 0)
+    lit.paste(light.convert("L"), (0, 0), light.getchannel("A"))
+    we = _weight(S, lambda r, a: (1 - _sm(112, 170, r)) * _sm(106, 114, r) * (0.25 + 0.75 * _lamp(a)))
+    lit = _fade(ImageChops.multiply(lit, we).point([round(v * 0.50) for v in range(256)]), 9)
+    edge = Image.merge("RGB", [lit] * 3).convert("RGBA")
+    edge.putalpha(lit.point(lambda v: min(255, v * 9)))
+    return sheen, edge
+
+
+def night_hardware(S, hw, markers):
+    """The bolted collar, straps and screws barely lit, then the lume markers, each dimmed as a whole object."""
+    def f(r, a):
+        if r < 111:      # porthole collar: only the side under the lamp
+            return 0.07 + 0.37 * _lamp(a) ** 2
+        return (0.07 + 0.19 * _lamp(a)) * (1 - _sm(162, 171, r))   # the outer plate screws stay dark
+    w = _weight(S, f)
+    rgb = ImageChops.multiply(ImageEnhance.Color(hw.convert("RGB")).enhance(0.8), Image.merge("RGB", [w] * 3))
+    out = rgb.convert("RGBA")
+    out.putalpha(hw.getchannel("A"))
+    lume = ImageEnhance.Color(markers.convert("RGB")).enhance(0.8).point([round(v * 0.56) for v in range(256)] * 3).convert("RGBA")
+    lume.putalpha(markers.getchannel("A"))
+    out.alpha_composite(lume)
+    return out
+
+
+def night_plasma(im, S, level, r0, r1):
+    """A plasma layer with the lights down: the same swirl, only its warm middle left."""
+    D = im.width
+    w = _weight(S, lambda r, a: 1 - _sm(r0, r1, r)).crop(((S - D) // 2, (S - D) // 2, (S + D) // 2, (S + D) // 2))
+    out = im.copy()
+    alpha = ImageChops.multiply(im.getchannel("A"), w).point([round(v * level) for v in range(256)])
+    out.putalpha(_fade(alpha, 8))
+    return out
 
 
 # ---------------------------------------------------------------- scene
@@ -713,6 +767,11 @@ def build(S):
     vents = A.layer()
     _soft(vents, vent, (255, 255, 255), 170, 1.8 * A.s)
     _paint(vents, vent, (255, 255, 255))
+    night_sheen, night_edge = night_plates(S, A.down(enamel), A.down(light))
+    marks = A.layer()
+    for h in range(12):
+        _marker(A, marks, h)
+    night_hw = night_hardware(S, A.down(hw), A.down(marks))
     light_hw = light
     light_hw.alpha_composite(hw)
 
@@ -730,9 +789,13 @@ def build(S):
     imgs["cr_min_sh"] = hand_shadow(mm, 2.8 * u, 150)
     imgs["cr_secglow"], imgs["cr_sec"] = second_art(A)
     imgs["cr_hub"] = hub(A)
-    imgs["cr_aod"] = ambient(A)
-    imgs["cr_hour_aod"] = hand(A, 124, 21, 9, 24, (20, 58), (64, 108), aod=True)
-    imgs["cr_min_aod"] = hand(A, 183, 16, 7.5, 30, (20, 84), (98, 165), aod=True)
+    imgs.update({"cr_aod_sheen": night_sheen, "cr_aod_edge": night_edge, "cr_aod_hw": night_hw})
+    imgs["cr_aod_deep"] = night_plasma(imgs["cr_deep"], S, 0.58, 20, 70)
+    imgs["cr_aod_hot"] = night_plasma(imgs["cr_hot"], S, 0.66, 16, 60)
+    imgs["cr_aod_heart"] = night_plasma(imgs["cr_heart"], S, 0.55, 8, 40)
+    imgs["cr_hour_aod"] = night_hand(hm, lo=62, hi=230)
+    imgs["cr_min_aod"] = night_hand(mm, lo=62, hi=230)
+    imgs["cr_hub_aod"] = night_hand(imgs["cr_hub"], lo=50, hi=190, halo=0)
 
     def centred(res, inner="", tint=None, alpha=255, dx=0, dy=0):
         D = imgs[res].width
@@ -820,7 +883,16 @@ def build(S):
         configs = configs.replace(f'colors="{full}"', f'colors="{full} {argb(cols[3], 70)}"')
     scene = "\n    ".join([
         group("active", S, scene_active, "active"),
-        group("ambient", S, [full_image("cr_aod", S), hands(S, "cr_hour_aod", "cr_min_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("cr_aod_sheen", S), 0),
+            full_image("cr_aod_edge", S),
+            centred("cr_aod_deep", tint=2),
+            centred("cr_aod_hot", tint=1),
+            centred("cr_aod_heart", tint=4),
+            full_image("cr_aod_hw", S),
+            hands(S, "cr_hour_aod", "cr_min_aod"),
+            full_image("cr_hub_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

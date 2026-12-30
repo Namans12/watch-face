@@ -4,7 +4,7 @@ open pores and patches of light that shimmer across it. Thin rose-gold rim, slim
 (doubled at twelve), dauphine hands, a hairline seconds and a small framed date at six.
 Natural walnut or near-black ebony."""
 from faces.lib import *
-from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, outline_hand, tinted, mul,
+from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, tinted, mul,
                              shadow_part)
 
 NAME = "Walnut"
@@ -264,28 +264,56 @@ def seconds(S, col, dx=0, dy=0, w=1.1):
     return f'<PartDraw x="{dx}" y="{dy}" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">{SECOND_GLIDE}{parts}</PartDraw>'
 
 
-def ambient(S):
-    c = S / 2
-    im, d = canvas(S)
-    col = (150, 112, 96, 255)
-    for h in range(12):
-        r0, r1 = S * (0.392 if h % 3 else 0.374), S * 0.448
-        offs = (-S * 0.0135, S * 0.0135) if h == 0 else (0,)
-        for off in offs:
-            x0, y0 = polar(c, c, r0, h * 30)
-            x1, y1 = polar(c, c, r1, h * 30)
-            d.line([(x0 + off) * K, y0 * K, (x1 + off) * K, y1 * K], fill=col, width=round(1.8 * K))
-    return down(im, S)
+def night_wood(S, wood):
+    """The burl by one low lamp: its own grain barely lit, warmest a little above and left of the centre,
+    falling continuously to true black (a small floor taken off the smooth light, then dithered)."""
+    rnd = random.Random(52)
+    src = wood.convert("RGB").load()
+
+    def px(x, y):
+        d = math.hypot(x + 0.5 - 0.46 * S, y + 0.5 - 0.45 * S) / S
+        t = min(1.0, max(0.0, 1 - d / 0.355))
+        light = 0.80 * (t * t * (3 - 2 * t)) ** 1.2
+        n = rnd.random()
+        return tuple(max(0, min(255, int(v * light - 4 + n))) for v in src[x, y])
+
+    out = Image.new("RGB", (S, S))
+    out.putdata([px(x, y) for y in range(S) for x in range(S)])
+    return out
+
+
+def night_rim(S, lip):
+    """Only the lamp's catch on the rose-gold lip: a crescent at the upper left that tapers into black."""
+    lamp = math.radians(-135)
+    n = S // 3
+    m = Image.new("L", (n, n))
+    m.putdata([round(190 * max(0.0, math.cos(math.atan2(y + 0.5 - n / 2, x + 0.5 - n / 2) - lamp)) ** 4)
+               for y in range(n) for x in range(n)])
+    out = ImageChops.multiply(ImageChops.multiply(lip.convert("RGB"), Image.new("RGB", (S, S), (255, 212, 190))),
+                             m.resize((S, S), Image.BICUBIC).convert("RGB")).convert("RGBA")
+    out.putalpha(lip.getchannel("A"))
+    return out
+
+
+def night_metal(layer, level):
+    """A part with its lights turned down as a whole: same pixels, same shape."""
+    out = layer.convert("RGB").point([round(v * level) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(layer.getchannel("A"))
+    return out
 
 
 def build(S):
-    imgs = {"wood": burl(S), "gloss": lacquer(S), "rim": rim(S), "indices": indices(S), "cap": cap(S), "aod": ambient(S)}
+    imgs = {"wood": burl(S), "gloss": lacquer(S), "rim": rim(S), "indices": indices(S), "cap": cap(S)}
     imgs["hour"], hs = dauphine(S, S * 0.265, S * 0.046, S * 0.056)
     imgs["minute"], ms = dauphine(S, S * 0.418, S * 0.034, S * 0.066)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.8, 185)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.6, 170)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(176, 134, 116))
-    imgs["minute_aod"] = outline_hand(S, ms, col=(176, 134, 116))
+    imgs["aod_wood"] = night_wood(S, imgs["wood"])
+    imgs["aod_rim"] = night_rim(S, imgs["rim"])
+    imgs["aod_indices"] = night_metal(imgs["indices"], 0.72)
+    imgs["hour_aod"] = night_metal(imgs["hour"], 0.86)
+    imgs["minute_aod"] = night_metal(imgs["minute"], 0.86)
+    imgs["cap_aod"] = night_metal(imgs["cap"], 0.84)
 
     wx, wy, ww, wh = _window(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=19, color="#f6dccc", weight="MEDIUM")
@@ -307,7 +335,14 @@ def build(S):
             seconds(S, argb("#f4cbb5")),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_wood", S), 0),
+            full_image("aod_rim", S),
+            full_image("aod_indices", S),
+            date.replace('alpha="255"', 'alpha="185"', 1),
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

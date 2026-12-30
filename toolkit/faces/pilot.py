@@ -3,17 +3,17 @@ inside a machined matte ring, large raised aged-cream numerals, a triangle at tw
 with cream lume in dark steel frames, a crisp minute track, a small date at three and a thin
 seconds hand carrying a lume pip."""
 from faces.lib import *
-from faces.guilloche import (smooth, shadow, silhouette_shadow, metal_cap, roman_glyphs, tinted, mul, shadow_part)
+from faces.guilloche import (smooth, shadow, silhouette_shadow, metal_cap, roman_glyphs, night_hand, tinted, mul, shadow_part)
 from faces.guilloche import recess_overlay
 
 NAME = "Pilot"
 CLOCK = "ANALOG"
 
-# dial, numerals + track, ring, seconds hand
+# dial, numerals + track, ring, seconds hand, lume at night
 THEMES = [
-    ("Night", ["#1c1d1f", "#ecdfb9", "#55585e", "#ecdfb9"]),
-    ("Field", ["#373f29", "#eee1b8", "#5a5e4c", "#eee1b8"]),
-    ("Sand", ["#cdb88e", "#1f1a12", "#8d7e62", "#7a2f14"]),
+    ("Night", ["#1c1d1f", "#ecdfb9", "#55585e", "#ecdfb9", "#ecdfb9"]),
+    ("Field", ["#373f29", "#eee1b8", "#5a5e4c", "#eee1b8", "#eee1b8"]),
+    ("Sand", ["#cdb88e", "#1f1a12", "#8d7e62", "#7a2f14", "#efd39b"]),
 ]
 
 K = SS
@@ -121,20 +121,17 @@ def _raise(mask_layer):
     return shadow(lay, 2, 3, 1.4, 170)
 
 
-def numerals(S, ink=(255, 255, 255), flat=False):
+def numerals(S, ink=(255, 255, 255), raised=True):
     c = S / 2
     labels = {h: str(h) for h in range(1, 12) if h != 3}
-    lay = roman_glyphs(S, labels, S * 0.321, S * 0.076, ink=ink, weight=200 if flat else 500, radial=False, fnt_name="Outfit")
+    lay = roman_glyphs(S, labels, S * 0.321, S * 0.076, ink=ink, weight=500, radial=False, fnt_name="Outfit")
     # triangle at twelve
     im, d = canvas(S)
     top, hw, h = c - S * 0.375, S * 0.042, S * 0.082
     pts = [((c - hw) * K, top * K), ((c + hw) * K, top * K), (c * K, (top + h) * K)]
-    if flat:
-        d.polygon(pts, outline=tuple(ink) + (255,), width=round(1.6 * K))
-    else:
-        d.polygon(pts, fill=tuple(ink) + (255,))
+    d.polygon(pts, fill=tuple(ink) + (255,))
     lay.alpha_composite(down(im, S))
-    return lay if flat else _raise(lay)
+    return _raise(lay) if raised else lay
 
 
 def window_frame(S):
@@ -193,37 +190,61 @@ def seconds(S, col, dx=0, dy=0, shade=False):
     return f'<PartDraw x="{dx}" y="{dy}" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">{SECOND_GLIDE}{parts}</PartDraw>'
 
 
-def hand_outline(S, pts, col):
+def night_ring(S, ring):
+    """Always-on: a trace of the machined ring, only its two reflections along the light, falling to black."""
     c = S / 2
-    im, d = canvas(S)
-    d.polygon([((c + x) * K, (c - y) * K) for x, y in pts], outline=col + (255,), width=round(1.5 * K))
-    return down(im, S)
+    a0 = math.atan2(-0.62, -0.5)
+
+    def f(x, y):
+        k = math.cos(math.atan2(y - c, x - c) - a0)
+        v = 255 * abs(k) ** 5 * (1.0 if k > 0 else 0.7)
+        return (v, v, v)
+    out = lights_down(ring, level=0.48, black=0.3)
+    a = out.getchannel("A")
+    out = ImageChops.multiply(out.convert("RGB"), field(S, f, dither=0.0)).point(lambda v: 0 if v < 10 else v).convert("RGBA")
+    out.putalpha(a)
+    return out
 
 
-def ambient(S):
+def night_lume(S):
+    """Always-on: the lume itself (greyscale, tinted live). The same numerals and triangle, solid,
+    a little stronger towards the upper left with a soft glow, plus the minute track, dimmer."""
+    nums = numerals(S, raised=False).getchannel("A")
+    ticks = track(S).getchannel("A")
     c = S / 2
-    out = numerals(S, ink=(132, 124, 100), flat=True)
-    im, d = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, S * 0.412, h * 30)
-        x1, y1 = polar(c, c, S * 0.436, h * 30)
-        d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=(132, 124, 100, 255), width=round(1.8 * K))
-    out.alpha_composite(down(im, S))
+    ticks_mask = Image.new("L", (S * K, S * K), 0)
+    d = ImageDraw.Draw(ticks_mask)
+    for h in range(12):  # only the hour ticks stay lit
+        x0, y0 = polar(c, c, S * 0.397, h * 30)
+        x1, y1 = polar(c, c, S * 0.439, h * 30)
+        d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=255, width=7 * K)
+    fives = ImageChops.multiply(ticks, ticks_mask.resize((S, S), Image.LANCZOS))
+    glow = nums.filter(ImageFilter.GaussianBlur(3.2)).point(lambda v: v * 22 // 100)
+    a = ImageChops.lighter(ImageChops.lighter(nums.point(lambda v: v * 176 // 255), fives.point(lambda v: v * 130 // 255)), glow)
+    fall = field(S, lambda x, y: (255 * (0.9 - 0.14 * (x + y - S) / S),) * 3, dither=0.0).convert("L")
+    out = Image.new("RGBA", (S, S), (255, 255, 255, 255))
+    out.putalpha(ImageChops.multiply(a, fall))
     return out
 
 
 def build(S):
     imgs = {"dial": dial_grain(S), "ring": machined_ring(S), "rsh": ring_shadow(S), "track": track(S),
-            "nums": numerals(S), "win": window_frame(S), "cap": cap(S), "aod": ambient(S)}
+            "nums": numerals(S), "win": window_frame(S), "cap": cap(S)}
     imgs["hour"], hp = sword(S, S * 0.265, S * 0.062, S * 0.052)
     imgs["minute"], mp = sword(S, S * 0.418, S * 0.048, S * 0.062)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6, 150)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.6, 140)
-    imgs["hour_aod"] = hand_outline(S, hp, (172, 162, 132))
-    imgs["minute_aod"] = hand_outline(S, mp, (172, 162, 132))
+    # always-on: the same dial with the lights down: glowing lume, a trace of the ring, solid hands
+    imgs["aod_ring"] = night_ring(S, imgs["ring"])
+    imgs["aod_lume"] = night_lume(S)
+    imgs["aod_win"] = lights_down(imgs["win"], level=0.55, black=0.2)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=62, hi=232)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=62, hi=232)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=40, hi=190, halo=0)
 
     wx, wy, ww, wh = _window(S)
     date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=20, color="#ecdfb9", weight="MEDIUM")
+    night_date = text(wx, wy, ww, wh, "%s", ["[DAY]"], size=20, color="#b0a580", weight="MEDIUM")
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
     configs, strings = theme_config(THEMES, label="Dial")
@@ -244,7 +265,15 @@ def build(S):
             full_image("cap", S),
             seconds(S, cfg(3)),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_ring", S), 2),
+            tinted(full_image("aod_lume", S), 4),
+            full_image("aod_win", S),
+            night_date,
+            rotating("hour_aod", S, hour_expr),
+            rotating("minute_aod", S, "[MINUTE] * 6"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

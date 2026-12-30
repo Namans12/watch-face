@@ -3,7 +3,7 @@ an engine-engraved field of waves radiating from the centre, glowing in the midd
 at the rim, inside a bezel of sixty baguette-cut stones set between gold rails. Slim gold hands,
 a few faceted gold markers and a small framed date. A slow glint travels round the stones."""
 from faces.lib import *
-from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, outline_hand, tinted,
+from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, night_hand, tinted,
                              shadow_part, shadow_second, second_hand)
 
 NAME = "Maison"
@@ -334,25 +334,53 @@ def cap(S):
     return metal_cap(S, S * 0.020, [(0, "#8a6620"), (0.5, "#e8c473"), (1, "#fff6d2")], rim="#3c2a0c")
 
 
-def ambient(S):
-    """Sparse: the gold markers, a hair of rail, and a single point of light on every stone."""
-    c = S / 2
-    re, ri, ro, _ = radii(S)
-    im, d = canvas(S)
-    for i in range(STONES):
-        x, y = polar(c, c, (ri + ro) / 2, i * STEP)
-        a = math.radians(i * STEP)
-        ux, uy = math.sin(a), -math.cos(a)
-        g = 150 if i % 5 == 0 else 84
-        d.line([(x - ux * 5) * K, (y - uy * 5) * K, (x + ux * 5) * K, (y + uy * 5) * K], fill=(g, g, int(g * 1.08), 255), width=round(1.3 * K))
-    r1 = re - S * 0.022
-    for h in range(12):
-        big = h % 3 == 0 and h != 6
-        for off in ((-4.5, 4.5) if h == 0 else (0,)):
-            x0, y0 = polar(c + off, c, r1 - (S * 0.07 if big else S * 0.018), h * 30)
-            x1, y1 = polar(c + off, c, r1, h * 30)
-            d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=(146, 118, 68, 255), width=round(1.8 * K))
-    return down(im, S)
+# ------------------------------------------------------------------------------------- always-on
+
+def _field(S, fn):
+    """A smooth greyscale field: fn(radius as a share of half the screen, bearing in degrees) -> 0..1."""
+    n = 146
+    m = Image.new("L", (n, n))
+    m.putdata([round(255 * min(1.0, fn(math.hypot((x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1),
+                                       math.degrees(math.atan2((x + 0.5) / n * 2 - 1, 1 - (y + 0.5) / n * 2)))))
+               for y in range(n) for x in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _dim(img, mask, level, floor=0):
+    """Turn the lights down on a layer: scale by level and mask, take a small floor off so it ends in true black."""
+    rgb = img.convert("RGB")
+    rgb = ImageChops.multiply(rgb, Image.merge("RGB", [mask] * 3))
+    rnd = random.Random(9)
+    noise = Image.new("L", img.size)
+    noise.putdata([rnd.randrange(2) for _ in range(img.width * img.height)])
+    rgb = rgb.point([max(0, round(v * level) - floor) for v in range(256)] * 3)
+    rgb = ImageChops.add(rgb, Image.merge("RGB", [ImageChops.multiply(noise, rgb.convert("L").point(lambda v: 255 if v else 0))] * 3))
+    out = rgb.convert("RGBA")
+    out.putalpha(img.getchannel("A"))
+    return out
+
+
+def night_enamel(S, plate):
+    """The engine turning, seen only in its two wings of light (upper left and lower right)."""
+    re = radii(S)[0] / (S / 2)
+
+    def fn(r, a):
+        along = abs(math.cos(math.radians(a - LIGHT_DEG)))
+        return (1 - smooth(0.30, 0.90, r / re)) * (0.10 + 0.90 * along ** 7)
+    cut = plate.convert("RGB").filter(ImageFilter.UnsharpMask(radius=3, percent=260, threshold=0)).convert("RGBA")
+    return _dim(cut, _field(S, fn), 0.86, floor=7)
+
+
+def night_bezel(S, ring):
+    """The jewels under a low lamp: a run of stones upper left, a fainter answer lower right, black between."""
+    def fn(r, a):
+        lam = math.cos(math.radians(a - LIGHT_DEG))
+        return max(0.0, lam) ** 18 + 0.66 * max(0.0, -lam) ** 22
+    return _dim(ring, _field(S, fn), 0.62, floor=4)
+
+
+def night_gold(S, layer, level):
+    return _dim(layer, Image.new("L", layer.size, 255), level)
 
 
 def build(S):
@@ -360,13 +388,17 @@ def build(S):
     dx_, dy_ = date_centre(S)
     imgs = {"enamel": enamel(S), "glow": glow_layer(S), "gloss": gloss(S), "bezel": bezel(S), "glint": glint(S),
             "markers": markers(S), "dframe": date_frame(S), "cap": cap(S)}
-    imgs["hour"], hs = dauphine(S, S * 0.245, S * 0.036, S * 0.052, 0.20)
-    imgs["minute"], ms = dauphine(S, S * 0.375, S * 0.027, S * 0.066, 0.15)
+    imgs["hour"], _ = dauphine(S, S * 0.245, S * 0.036, S * 0.052, 0.20)
+    imgs["minute"], _ = dauphine(S, S * 0.375, S * 0.027, S * 0.066, 0.15)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6, 150)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.6, 135)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(170, 138, 80))
-    imgs["minute_aod"] = outline_hand(S, ms, col=(170, 138, 80))
+    imgs["enamel_aod"] = night_enamel(S, imgs["enamel"])
+    imgs["bezel_aod"] = night_bezel(S, imgs["bezel"])
+    imgs["markers_aod"] = night_gold(S, imgs["markers"], 0.66)
+    imgs["dframe_aod"] = night_gold(S, imgs["dframe"], 0.55)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=92, hi=214, halo=150)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=92, hi=214, halo=150)
+    imgs["cap_aod"] = night_hand(imgs["cap"], lo=70, hi=200, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -380,6 +412,7 @@ def build(S):
     configs, strings = theme_config(THEMES, label="Enamel")
     sec_len, sec_tail = S * 0.398, S * 0.100
     date = text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=20, color="#f2d79a", weight="MEDIUM")
+    night_date = text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=20, color="#a89260", weight="MEDIUM")
     scene = "\n    ".join([
         group("active", S, [
             tinted(full_image("enamel", S), 0),
@@ -398,7 +431,15 @@ def build(S):
             second_hand(S, sec_len, sec_tail, "#f6dca0", width=1.3, cw=(S * 0.0100, S * 0.074)),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("enamel_aod", S), 0),
+            full_image("bezel_aod", S),
+            full_image("markers_aod", S),
+            full_image("dframe_aod", S),
+            night_date,
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

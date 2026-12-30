@@ -7,6 +7,7 @@ by one pair of vanes (36 degrees) a minute. The disc is exactly ten-fold symmetr
 :00 is invisible. All the light is in fixed layers above it, so it never turns with the vanes."""
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand
 
 NAME = "Gyre"
 CLOCK = "ANALOG"
@@ -188,6 +189,31 @@ def sheen(S):
 
 # ---------------------------------------------------------------- fixed metal: ring, channel, hub
 
+def indices(S):
+    """The twelve applied steel bars (doubled at 12)."""
+    k3 = 4
+    u = S / 438.0 * k3
+    c = 219.0
+    bars = Image.new("RGBA", (S * k3, S * k3), (0, 0, 0, 0))
+    d = ImageDraw.Draw(bars)
+    for h in range(12):
+        a = h * 30
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+
+        def Q(r, side):
+            return ((c + sa * r + ca * side) * u, (c - ca * r + sa * side) * u)
+
+        for off in ((-4.6, 4.6) if h == 0 else (0.0,)):
+            hw = 3.6
+            r0, r1 = 196.0, 212.5
+            # which flank faces the light
+            lit_left = math.cos(math.radians(a - 90 - LIGHT_DEG)) > 0
+            lc, rc = ((246, 249, 253), (128, 138, 152)) if lit_left else ((134, 144, 158), (240, 244, 250))
+            d.polygon([Q(r0, off - hw), Q(r1, off - hw), Q(r1, off), Q(r0, off)], fill=lc + (255,))
+            d.polygon([Q(r0, off), Q(r1, off), Q(r1, off + hw), Q(r0, off + hw)], fill=rc + (255,))
+    return bars.resize((S, S), Image.LANCZOS)
+
+
 def chapter(S):
     """Gunmetal chapter ring, the battery channel and the polished lip round the vane disc."""
     N = S * K
@@ -244,24 +270,7 @@ def chapter(S):
                    fill=tuple(int(v * f) for v in col) + (255,), width=round(1.5 * u))
     im.alpha_composite(cut.resize((S, S), Image.LANCZOS))
 
-    bars = Image.new("RGBA", (S * k3, S * k3), (0, 0, 0, 0))
-    d = ImageDraw.Draw(bars)
-    for h in range(12):
-        a = h * 30
-        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
-
-        def Q(r, side):
-            return ((c + sa * r + ca * side) * u, (c - ca * r + sa * side) * u)
-
-        for off in ((-4.6, 4.6) if h == 0 else (0.0,)):
-            hw = 3.6
-            r0, r1 = 196.0, 212.5
-            # which flank faces the light
-            lit_left = math.cos(math.radians(a - 90 - LIGHT_DEG)) > 0
-            lc, rc = ((246, 249, 253), (128, 138, 152)) if lit_left else ((134, 144, 158), (240, 244, 250))
-            d.polygon([Q(r0, off - hw), Q(r1, off - hw), Q(r1, off), Q(r0, off)], fill=lc + (255,))
-            d.polygon([Q(r0, off), Q(r1, off), Q(r1, off + hw), Q(r0, off + hw)], fill=rc + (255,))
-    bars = bars.resize((S, S), Image.LANCZOS)
+    bars = indices(S)
     sh = silhouette_blur(bars, 1.6, 215)
     im.alpha_composite(sh, (round(S / 438 * 2.5), round(S / 438 * 3)))
     im.alpha_composite(bars)
@@ -401,40 +410,39 @@ def second(S, col, dx=0, dy=0):
     return (f'<PartDraw x="{dx}" y="{dy}" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">' + SECOND_GLIDE + "".join(parts) + '</PartDraw>')
 
 
-def ambient(S):
-    k = 3
-    u = S / 438.0 * k
-    c = 219.0
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
+def night_vanes(S, parts, alt, glint):
+    """Always-on: the same turbine with the lights down. Grey plates, tinted live like the lit ones:
+    the anodised faces, the polished faces, and the leading edges that catch the light. All of it
+    is brightest near the hub, under the light (upper left, a weaker return lower right), and falls
+    to true black before the rim."""
+    N = S * K
+    body, rim = Image.new("L", (N, N), 0), Image.new("L", (N, N), 0)
+    bp, ep = body.load(), rim.load()
+    lut = [lobes(i)[0] for i in range(361)]
+    for i, r, a in pixels(S, R_DISC, R_HUB - 4):
+        hi = lut[int(a)]
+        near = smooth(R_HUB - 4, R_HUB + 12, r)
+        bp[i % N, i // N] = clamp8(255 * near * (1 - smooth(62, 162, r)) * (0.46 + 0.54 * hi))
+        ep[i % N, i // N] = clamp8(255 * near * (1 - smooth(92, 173, r)) * (0.26 + 0.74 * min(1.0, hi * 1.2)))
+    body = body.resize((S, S), Image.LANCZOS)
+    rim = rim.resize((S, S), Image.LANCZOS)
 
-    def P(r, a):
-        x, y = polar(c, c, r, a)
-        return (x * u, y * u)
+    speckle = Image.frombytes("L", (S, S), random.Random(91).randbytes(S * S)).point([126 + x % 5 for x in range(256)])
 
-    for h in range(12):
-        a = h * 30
-        for off in ((-1.6, 1.6) if h == 0 else (0,)):
-            d.line([P(196, a + off), P(212, a + off)], fill=(150, 158, 170, 255), width=round((3.0 if h % 3 == 0 else 2.0) * u))
-    # a ghost of the turbine: a few faint spiral edges and the hub
-    for i in range(BLADES // 2):
-        pts = [P(R_HUB + 14 + t * (R_DISC - R_HUB - 16), i * 36 + twist(R_HUB + 14 + t * (R_DISC - R_HUB - 16))) for t in (j / 24 for j in range(25))]
-        d.line(pts, fill=(44, 52, 64, 255), width=round(1.0 * u), joint="curve")
-    d.ellipse([(c - R_HUB) * u, (c - R_HUB) * u, (c + R_HUB) * u, (c + R_HUB) * u], outline=(70, 78, 90, 255), width=round(1.0 * u))
-    return im.resize((S, S), Image.LANCZOS)
+    def plate(grey, weight, level):
+        """A smooth field less a small floor, lightly dithered, so it reaches black with no visible rim."""
+        v = ImageChops.multiply(grey, weight).point([min(255, max(0, round(x * level - 9))) for x in range(256)])
+        v = ImageChops.multiply(ImageChops.add(v, speckle, 1.0, -128), v.point(lambda x: 255 if x > 2 else x * 85))
+        out = Image.merge("RGB", [v] * 3).convert("RGBA")
+        out.putalpha(v.point(lambda x: min(255, x * 40)))
+        return out
 
-
-def ambient_hand(S, length, half, stem):
-    k = 4
-    u = S / 438.0 * k
-    c = 219.0
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    widest = length * 0.76
-    pts = [((c + x) * u, (c - y) * u) for x, y in ((-stem, 12), (-half, widest), (0, length), (half, widest), (stem, 12))]
-    d.polygon(pts, fill=(0, 0, 0, 255))
-    d.line(pts + pts[:2], fill=(172, 182, 194, 255), width=round(1.6 * u), joint="curve")
-    return im.resize((S, S), Image.LANCZOS)
+    shape = parts.convert("L").point([round(255 * (x / 255) ** 1.85) for x in range(256)])  # only the crown of each blade
+    polished = alt.getchannel("A")
+    ano = ImageChops.multiply(shape, ImageChops.invert(polished))
+    pol = ImageChops.multiply(shape, polished)
+    edge = glint.getchannel("A").point([round(255 * min(1.0, max(0.0, x / 255 - 0.10) * 1.45)) for x in range(256)])
+    return plate(ano, body, 1.30), plate(pol, body, 0.56), plate(edge, rim, 0.56)
 
 
 # ---------------------------------------------------------------- live ring
@@ -473,9 +481,15 @@ def build(S):
     u = S / 438.0
     base, alt, glint = vanes(S)
     imgs = {"chapter": chapter(S), "vane_base": base, "vane_alt": alt, "vane_glint": glint,
-            "sheen": sheen(S), "hub": hub(S), "cap": cap(S), "aod": ambient(S),
+            "sheen": sheen(S), "hub": hub(S), "cap": cap(S),
             "hour": sword(S, 119, 26, 13.5, 6.0), "minute": sword(S, 171, 30, 11.0, 5.0),
-            "hour_aod": ambient_hand(S, 118, 11, 5), "minute_aod": ambient_hand(S, 171, 9, 4)}
+            }
+    imgs["aod_ano"], imgs["aod_pol"], imgs["aod_edge"] = night_vanes(S, base, alt, glint)
+    imgs["aod_marks"] = night_hand(indices(S), lo=70, hi=158, halo=0)
+    imgs["aod_hub"] = lights_down(imgs["hub"], level=0.46, black=0.06)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=58, hi=232)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=58, hi=232)
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
     imgs["hour_sh"] = silhouette_blur(imgs["hour"], 3.2 * u, 195)
     imgs["minute_sh"] = silhouette_blur(imgs["minute"], 4.0 * u, 180)
 
@@ -515,7 +529,15 @@ def build(S):
             second(S, cfg(2)),
             part_image("cap", round((S - cw) / 2), round((S - cw) / 2), cw, cw),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_ano", S), 0),
+            tinted(full_image("aod_pol", S), 1),
+            tinted(full_image("aod_edge", S), 7),
+            full_image("aod_hub", S),
+            full_image("aod_marks", S),
+            hands(S, "hour_aod", "minute_aod"),
+            part_image("cap_aod", round((S - cw) / 2), round((S - cw) / 2), cw, cw),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

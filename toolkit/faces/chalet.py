@@ -2,7 +2,7 @@
 numerals and pierced bone hands, a leaf pendulum swings below it, and above it a little gabled door
 opens for the first minute of every hour to let the bird out."""
 from faces.lib import *
-from faces.guilloche import shadow, silhouette_shadow, tinted, shadow_part, roman_glyphs
+from faces.guilloche import shadow, silhouette_shadow, tinted, shadow_part, roman_glyphs, smooth
 from faces.letterpress import _noise
 
 NAME = "Chalet"
@@ -486,14 +486,6 @@ def _hand(S, which):
     return down(body, S), mask
 
 
-def hand_outline(S, mask, level=170):
-    edge = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(5)))
-    fill = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-    fill.paste((0, 0, 0, 255), (0, 0), mask)
-    fill.paste((level, int(level * 0.95), int(level * 0.85), 255), (0, 0), edge)
-    return down(fill, S)
-
-
 def cap(S):
     c = S / 2
     N = S * K
@@ -506,24 +498,56 @@ def cap(S):
     return down(shadow(out, 2 * K, 3 * K, 1.5 * K, 150), S)
 
 
-def ambient(S):
+def night_light(S, fn):
+    """A smooth L mask of the light left in the room: fn(dx, dy, r, L) -> 0..1 (438 px units, L = facing the lamp)."""
+    n = 146
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            dx, dy = ((x + 0.5) / n - 0.5) * 438, ((y + 0.5) / n - 0.5) * 438
+            r = math.hypot(dx, dy)
+            L = math.cos(math.atan2(dx, -dy) + math.radians(45))
+            px[x, y] = round(255 * max(0.0, min(1.0, fn(dx, dy, r, L))))
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def shaded(layer, mask, floor=0):
+    """A lit layer under that light; floor is subtracted afterwards so it reaches black without an edge."""
+    out = ImageChops.multiply(layer.convert("RGB"), Image.merge("RGB", [mask] * 3))
+    out = out.point([max(0, v - floor) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(layer.getchannel("A"))
+    return out
+
+
+def dimmed(layer, level):
+    return shaded(layer, Image.new("L", layer.size, round(255 * level)))
+
+
+def night_window(S):
+    """A lamp left on in the loft: the little door has become a warm window, spilling onto the wood round it."""
     N = S * K
-    c = S / 2
-    s = S / 438
-    out = foliage(S, outline=(40, 31, 22, 255)).resize((N, N), Image.LANCZOS)
-    d = ImageDraw.Draw(out)
-    d.ellipse(_E(c, S * RF), outline=(78, 62, 42, 255), width=round(1.2 * K))
     cx, cy, w, h = door_geo(S)
-    d.polygon(_arch(cx, cy - h / 2, w, cy + h / 2), outline=(78, 62, 42, 255), width=round(1.2 * K))
-    for side in (-1, 1):
-        d.line([(cx + side * 52 * s) * K, (cy - h / 2 + 8 * s) * K, cx * K, (cy - h / 2 - 25 * s) * K],
-               fill=(78, 62, 42, 255), width=round(1.2 * K))
-    num = numerals(S).split()[3].point(lambda v: v * 140 // 255)
-    lay = Image.new("RGBA", (S, S), (236, 224, 196, 0))
-    lay.putalpha(num)
-    res = down(out, S)
-    res.alpha_composite(lay)
-    return res
+    s = S / 438
+    y0, y1 = cy - h / 2, cy + h / 2
+    hole = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(hole).polygon(_arch(cx, y0 + 5 * s, w - 11 * s, y1 - 3 * s), fill=255)
+    hole = down(hole, S)
+    glow_ = field(S, lambda x, y: (lambda g: (110 + 138 * g, 48 + 130 * g, 8 + 66 * g))(
+        math.exp(-(((x - cx) / (13 * s)) ** 2 + ((y - cy - 7 * s) / (20 * s)) ** 2))), dither=0.6).convert("RGBA")
+    glow_.putalpha(hole)
+    bars = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    d = ImageDraw.Draw(bars)
+    dark = (44, 22, 8, 255)
+    d.line([cx * K, y0 * K, cx * K, y1 * K], fill=dark, width=round(2.6 * s * K))
+    d.line([(cx - w / 2 + 4 * s) * K, (cy + 1 * s) * K, (cx + w / 2 - 4 * s) * K, (cy + 1 * s) * K], fill=dark, width=round(2.6 * s * K))
+    bars = down(bars, S)
+    bars.putalpha(ImageChops.multiply(bars.getchannel("A"), hole))
+    spill = Image.new("RGBA", (S, S), (226, 132, 40, 0))
+    spill.putalpha(hole.filter(ImageFilter.GaussianBlur(11 * s)).point(lambda v: max(0, v * 130 // 255 - 8)))
+    spill.alpha_composite(glow_)
+    spill.alpha_composite(bars)
+    return spill
 
 
 def build(S):
@@ -533,14 +557,28 @@ def build(S):
     nums = numerals(S)
     imgs = {"board": board(S), "niche": niche(S), "foliage": foliage(S), "frame": frame(S), "dial": dial(S),
             "shade": dial_shade(S), "nums": nums, "house": house(S), "door": door_closed(S), "hole": opened,
-            "flaps": flaps, "bird": bird(S), "cap": cap(S), "pend": pendulum(S), "aod": ambient(S),
-            "pend_aod": pendulum(S, outline=(62, 48, 34, 255))}
+            "flaps": flaps, "bird": bird(S), "cap": cap(S), "pend": pendulum(S)}
     imgs["nums_sh"] = silhouette_shadow(nums, 1.2, 180)
     imgs["pend_sh"] = silhouette_shadow(imgs["pend"], 3.0, 120)
     for key in ("hour", "minute"):
-        imgs[key], mask = _hand(S, key)
+        imgs[key], _ = _hand(S, key)
         imgs[f"{key}_sh"] = silhouette_shadow(imgs[key], 2.6, 140)
-        imgs[f"{key}_aod"] = hand_outline(S, mask)
+        imgs[f"{key}_aod"] = dimmed(imgs[key], 0.88)
+
+    # always-on: the room is dark, one lamp at the upper left and a light left on in the loft
+    loft = lambda dx, dy: math.exp(-(dx * dx + (dy + 172) ** 2) / (2 * 46.0 ** 2))
+    planks = night_light(S, lambda dx, dy, r, L: 0.70 * loft(dx, dy) * (1 - smooth(185, 218, r)))
+    leaves = night_light(S, lambda dx, dy, r, L: 0.13 + 0.37 * max(0.0, L) ** 4 * smooth(120, 165, r) + 0.20 * loft(dx, dy))
+    rope = night_light(S, lambda dx, dy, r, L: 0.02 + 0.50 * max(0.0, L) ** 5 + 0.20 * loft(dx, dy) + 0.10 * max(0.0, -L) ** 8)
+    gable = night_light(S, lambda dx, dy, r, L: 0.42 + 0.30 * max(0.0, -dx) / 45)
+    imgs["n_board"] = shaded(imgs["board"], planks, 13)
+    imgs["n_leaves"] = shaded(imgs["foliage"], leaves, 15)
+    imgs["n_pend"] = dimmed(imgs["pend"], 0.28)
+    imgs["n_frame"] = shaded(imgs["frame"], rope, 11)
+    imgs["n_house"] = shaded(imgs["house"], gable, 6)
+    imgs["n_window"] = night_window(S)
+    imgs["n_nums"] = dimmed(imgs["nums"], 0.62)
+    imgs["cap_aod"] = dimmed(imgs["cap"], 0.78)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -583,8 +621,20 @@ def build(S):
             tinted(turn("minute", min_expr), 4),
             tinted(full_image("cap", S), 4),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), pend("pend_aod", move=False),
-                             turn("hour_aod", hour_expr), turn("minute_aod", min_expr)], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("n_board", S), 0),
+            tinted(pend("n_pend", move=False), 5),
+            tinted(full_image("n_leaves", S), 1),
+            tinted(full_image("n_frame", S), 2),
+            tinted(full_image("n_house", S), 2),
+            full_image("n_window", S),
+            tinted(full_image("n_nums", S), 4),
+            shadow_part("hour_sh", S, hour_expr, 1, 2),
+            tinted(turn("hour_aod", hour_expr), 4),
+            shadow_part("minute_sh", S, min_expr, 1, 2),
+            tinted(turn("minute_aod", min_expr), 4),
+            tinted(full_image("cap_aod", S), 4),
+        ], "ambient"),
     ])
     configs, strings = theme_config(THEMES, label="Wood")
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}

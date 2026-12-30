@@ -164,7 +164,7 @@ def scene_art(S, key, ms, g):
     return sky.convert("RGB"), land
 
 
-def disc(S, r, col, col2, g, crescent=False, craters=False):
+def disc(S, r, col, col2, g, crescent=False, craters=False, halo_a=0.55):
     """A paper sun or moon with its own drop shadow, on a square sprite."""
     n = int(r * 2 + 30 * S / 438)
     n += n % 2
@@ -178,7 +178,7 @@ def disc(S, r, col, col2, g, crescent=False, craters=False):
     m = m.resize((n, n), Image.LANCZOS)
     out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     halo = m.filter(ImageFilter.GaussianBlur(r * 0.45))
-    out.alpha_composite(tint(halo.point(lambda v: int(v * 0.55)), hexrgb(col)))
+    out.alpha_composite(tint(halo.point(lambda v: int(v * halo_a)), hexrgb(col)))
     sm = ImageChops.offset(m, 4, 6).filter(ImageFilter.GaussianBlur(4)).point(lambda v: int(v * 0.5))
     out.alpha_composite(tint(sm, (20, 10, 40)))
     body = papered(vgrad(n, n, int(c - r), int(c + r), col, col2), g.crop((0, 0, n, n))).convert("RGBA")
@@ -249,6 +249,106 @@ def alpha_t(res, S, expr):
     return full_image(res, S, f'<Transform target="alpha" value="{xml_escape(expr)}"/>')
 
 
+def date_glyphs(S, name, px, g):
+    """The date in the same cream card and face as the time, on one short shadow."""
+    f = font("Fraunces", px * 3, wght=700, soft=100, opsz=24)
+    _, t, _, b = f.getbbox("H")
+    cap = (b - t) / 3
+    top, Hh = 6, int(cap + 17)
+    imgs, rows = {}, []
+    for ch in sorted(set("MonTueWedThuFriSatSun0123456789 ")):
+        W = max(1, round(f.getlength(ch) / 3))
+        big = Image.new("L", ((W + 4) * 3, Hh * 3), 0)
+        ImageDraw.Draw(big).text((6, top * 3 - t), ch, font=f, fill=255)
+        m = big.resize((W + 4, Hh), Image.LANCZOS).crop((1, 0, W + 3, Hh))
+        W = m.width
+        out = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+        sm = ImageChops.offset(m, 1, 2).filter(ImageFilter.GaussianBlur(1.3)).point(lambda v: int(v * 0.8))
+        out.alpha_composite(tint(sm, (20, 10, 34)))
+        body = vgrad(W, Hh, top, int(top + cap), "#fffaec", "#f6e4c6").convert("RGBA")
+        body.putalpha(m)
+        out.alpha_composite(body)
+        key = f"{name}_{ord(ch):x}"
+        imgs[key] = out
+        rows.append(f'<Character name="{ch}" resource="{key}" width="{W}" height="{Hh}"/>')
+    return imgs, f'<BitmapFont name="{name}">' + "".join(rows) + "</BitmapFont>", Hh, top, cap
+
+
+def lowered(im, level, floor=0):
+    """A whole cut-out with the light turned down; its shape (alpha) is untouched.
+    `floor` is taken off every value, so the card's own soft shadow goes to black."""
+    out = im.convert("RGB").point([max(0, round(v * level) - floor) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def lamp(S, cx, cy, rx, ry):
+    """A smooth pool of light (L) that reaches zero at its ellipse."""
+    n = S // 3
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            r = math.hypot(((x + 0.5) / n - cx) / rx, ((y + 0.5) / n - cy) / ry)
+            if r < 1:
+                px[x, y] = round(255 * (1 - r * r) ** 2)
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def night_box(S, key, ms, g):
+    """Always-on: the same paper sheets in their own colours, lit by a low lamp between them; the outer ones sink to black."""
+    top, hor, far, mid, lake, near, front = [hexrgb(c) for c in PALETTES[key]]
+    warm = tuple(int(a * 0.45 + b * 0.55) for a, b in zip(hor, (255, 178, 104)))
+    black = Image.new("RGB", (S, S), (0, 0, 0))
+
+    def dim(c, f):
+        return tuple(int(v * f) for v in c)
+
+    def lit(colour, field, amount):
+        return Image.composite(Image.new("RGB", (S, S), colour), black, field.point(lambda v: int(v * amount)))
+
+    # the light behind the far peaks, low in the box
+    out = lit(warm, lamp(S, 0.5, 0.585, 0.45, 0.155), 0.25)
+    layers = [(ms[0], far, 0.09, 0.27, 0.0), (ms[1], mid, 0.09, 0.23, 0.0), (ms[2], lake, 0.04, 0.14, 0.19),
+              (ms[3], near, 0.18, 0.36, 0.0), (ms[4], front, 0.16, 0.20, 0.0)]
+    pool = lamp(S, 0.5, 0.66, 0.66, 0.34)
+    glow = lamp(S, 0.5, 0.71, 0.30, 0.10)
+    for i, (m, col, base, edge, shine) in enumerate(layers):
+        # its shadow on whatever lies behind
+        cast = ImageChops.offset(m, 3, 7).filter(ImageFilter.GaussianBlur(7)).point(lambda v: int(v * 0.8))
+        out.paste(black, (0, 0), cast)
+        body = lit(dim(col, 1.0), pool, base)
+        # light catching the sheet's upper edge and soaking down into the paper
+        spill = ImageChops.subtract(m, ImageChops.offset(m, 2, 13).filter(ImageFilter.GaussianBlur(6)))
+        body = ImageChops.add(body, lit(col, ImageChops.multiply(spill, pool), edge))
+        if i > 2:  # the pines turn their inner faces to the lamp
+            side = Image.new("L", (S, S), 0)
+            for half, dx in ((0, -9), (1, 9)):
+                flank = ImageChops.subtract(m, ImageChops.offset(m, dx, 3).filter(ImageFilter.GaussianBlur(3)))
+                box = (half * S // 2, 0, (half + 1) * S // 2, S)
+                side.paste(flank.crop(box), box)
+            body = ImageChops.add(body, lit(col, ImageChops.multiply(side, pool), edge * 1.3))
+        if shine:  # the second light: the lake between the hills
+            body = ImageChops.add(body, lit(warm, glow, shine))
+        out.paste(body, (0, 0), m)
+        if shine:
+            sl = Image.new("L", (S * 3, S * 3), 0)
+            d = ImageDraw.Draw(sl)
+            for x, y, w in ((0.36, 0.69, 0.11), (0.52, 0.708, 0.17), (0.45, 0.73, 0.09), (0.62, 0.732, 0.07),
+                            (0.53, 0.752, 0.11), (0.6, 0.684, 0.06)):
+                d.rounded_rectangle([(x - w / 2) * S * 3, y * S * 3, (x + w / 2) * S * 3, (y * S + 3) * 3], radius=6, fill=110)
+            out.paste(Image.new("RGB", (S, S), warm), (0, 0), ImageChops.multiply(sl.resize((S, S), Image.LANCZOS), m))
+    out = papered(out, g.point(lambda v: 128 + (v - 128) // 3))
+    # take a small floor off the smooth light and dither, so it ends in true black without an edge
+    rnd = random.Random(7)
+    noise = Image.frombytes("L", (S, S), rnd.randbytes(S * S)).point(lambda v: v * 4 // 256)
+    fall = lamp(S, 0.5, 0.64, 0.68, 0.52).point(lambda v: min(255, int(v * 1.5)))
+    out = ImageChops.multiply(out, Image.merge("RGB", [fall] * 3))
+    out = ImageChops.add(out, Image.merge("RGB", [noise] * 3))
+    gain = {"dawn": 0.64, "day": 0.64, "dusk": 0.78, "night": 1.12}[key]
+    return out.point([max(0, round(v * gain) - 10) for v in range(256)] * 3)
+
+
 def build(S):
     k = S / 438
     g = grain((S, S), 12)
@@ -292,28 +392,28 @@ def build(S):
     imgs.update(glyphs)
     ty = round(S * 0.385 - cap / 2 - top)
 
-    # always-on: the cut edges alone
-    aod = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    for m, col in zip(ms, ["#6a5f7c", "#5c5470", None, "#57506a", "#4a445c"]):
-        if col:
-            rim = ImageChops.subtract(m, ImageChops.offset(m, 0, 1))
-            aod.paste((0, 0, 0, 255), (0, 0), m)
-            aod.alpha_composite(tint(rim, hexrgb(col)))
-    imgs["aod"] = aod.convert("RGB")
-    f = font("Fraunces", px * 3, wght=300, soft=100, opsz=72)
-    t3 = f.getbbox("0123456789")[1]
+    # always-on: the same box by lamplight, the same numerals turned down
+    for key in PALETTES:
+        imgs[f"aod_{key}"] = night_box(S, key, ms, g)
+    imgs["sun_low"] = lowered(disc(S, 24 * k, "#ffe9a8", "#ffb865", g, halo_a=0.16), 0.55, 14)
+    imgs["moon_low"] = lowered(disc(S, 23 * k, "#fbf6e4", "#d9d3e8", g, crescent=True, craters=True, halo_a=0.16), 0.6, 14)
     arows = []
     for ch in "0123456789:":
-        W = imgs[f"pc_{ord(ch):x}"].width
-        big = Image.new("L", (W * 3, gh * 3), 0)
-        x = (W * 3 - f.getlength(ch)) / 2
-        ImageDraw.Draw(big).text((x, top * 3 - t3), ch, font=f, fill=255)
-        imgs[f"pa_{ord(ch):x}"] = tint(big.resize((W, gh), Image.LANCZOS), (178, 166, 146))
-        arows.append(f'<Character name="{ch}" resource="pa_{ord(ch):x}" width="{W}" height="{gh}"/>')
+        lit_glyph = imgs[f"pc_{ord(ch):x}"]
+        imgs[f"pa_{ord(ch):x}"] = lowered(lit_glyph, 0.82, 30)
+        arows.append(f'<Character name="{ch}" resource="pa_{ord(ch):x}" width="{lit_glyph.width}" height="{gh}"/>')
     ax = '<BitmapFont name="pa">' + "".join(arows) + "</BitmapFont>"
+    dglyphs, dx, dh, dtop, dcap = date_glyphs(S, "pd", round(S * 0.058), g)
+    imgs.update(dglyphs)
+    arows = []
+    for key in [k_ for k_ in list(imgs) if k_.startswith("pd_")]:
+        ch = chr(int(key[3:], 16))
+        imgs["pe_" + key[3:]] = lowered(imgs[key], 0.68, 22)
+        arows.append(f'<Character name="{ch}" resource="pe_{key[3:]}" width="{imgs[key].width}" height="{dh}"/>')
+    dax = '<BitmapFont name="pe">' + "".join(arows) + "</BitmapFont>"
 
     date = ("%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"])
-    dy = round(S * 0.818 - 17)
+    dy = round(S * 0.816 - dtop - dcap / 2)
     scene = "\n    ".join([
         group("active", S, [
             *layers("sky"),
@@ -322,13 +422,14 @@ def build(S):
             *layers("land"),
             full_image("frame", S),
             time_text("h:mm", 0, ty, S, gh, "pc", gh),
-            text(0, dy + 1, S, 34, *date, size=21, color="#1a1030", weight="BOLD", alpha=170),
-            text(0, dy - 1, S, 34, *date, size=21, color="#fff3da", weight="BOLD"),
+            text(0, dy, S, dh, *date, size=dh, family="pd", bitmap=True),
         ], "active"),
         group("ambient", S, [
-            full_image("aod", S),
+            *layers("aod"),
+            traveller("sun_low", sun_u, sun_a),
+            traveller("moon_low", moon_u, moon_a),
             time_text("h:mm", 0, ty, S, gh, "pa", gh),
-            text(0, dy, S, 34, *date, size=20, color="#8d8373"),
+            text(0, dy, S, dh, *date, size=dh, family="pe", bitmap=True),
         ], "ambient"),
     ])
 
@@ -343,4 +444,10 @@ def build(S):
         gl = imgs[f"pc_{ord(ch):x}"]
         pre.alpha_composite(gl, (x, ty))
         x += gl.width
-    return {"images": imgs, "scene": scene, "bitmap_fonts": gx + "\n    " + ax, "preview": pre.convert("RGB")}
+    s = "Fri 18"
+    x = (S - sum(imgs[f"pd_{ord(ch):x}"].width for ch in s)) // 2
+    for ch in s:
+        gl = imgs[f"pd_{ord(ch):x}"]
+        pre.alpha_composite(gl, (x, dy))
+        x += gl.width
+    return {"images": imgs, "scene": scene, "bitmap_fonts": "\n    ".join([gx, ax, dx, dax]), "preview": pre.convert("RGB")}

@@ -1,6 +1,7 @@
 """Boarding: a paper boarding pass lying on dark travel leather, cropped by the round screen. Big departure
 time in crisp ink, day and date, an inked travel stamp, a little plane that flies the dotted route once a
-minute, and below the perforation a stub with seconds, battery and steps. The barcode is decoration."""
+minute, and below the perforation a stub with seconds, battery and steps. The barcode is decoration.
+Always-on is the same pass in a dark cabin: the band barely lit, solid time and date, the route and plane."""
 from faces.lib import *
 from faces.guilloche import silhouette_shadow, tinted
 from faces.letterpress import _noise
@@ -8,11 +9,11 @@ from faces.letterpress import _noise
 NAME = "Boarding"
 CLOCK = "DIGITAL"
 
-# paper, ink, header band, header print, stamp and plane, leather
+# paper, ink, header band, header print, stamp and plane, leather, print on the dark always-on pass
 THEMES = [
-    ("Sky", ["#f7f5ee", "#14263f", "#1b6aa8", "#ffffff", "#d2462c", "#5a3f30"]),
-    ("Coral", ["#fcf2e7", "#3b1e24", "#d9553f", "#fff6ec", "#14706d", "#40383c"]),
-    ("Night", ["#1e283a", "#f2ecda", "#c8a04c", "#141b29", "#7fbcee", "#463128"]),
+    ("Sky", ["#f7f5ee", "#14263f", "#1b6aa8", "#ffffff", "#d2462c", "#5a3f30", "#dbe2ec"]),
+    ("Coral", ["#fcf2e7", "#3b1e24", "#d9553f", "#fff6ec", "#14706d", "#40383c", "#f0ddd0"]),
+    ("Night", ["#1e283a", "#f2ecda", "#c8a04c", "#141b29", "#7fbcee", "#463128", "#e8e0c6"]),
 ]
 
 K = 3
@@ -21,14 +22,17 @@ MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", 
 # reference geometry at 438
 PX0, PY0, PX1, PY1 = 14, 64, 424, 384
 BAND_Y = 114
-TEAR_Y = 290
-ROUTE_Y = 269
+TEAR_Y = 282
+ROUTE_Y = 262
 ROUTE_X0, ROUTE_X1 = 100, 338
-TIME_TOP = 180
-DAY_X, DATE_X = 118, 222
-FIELD_Y = 154          # centre of the day / date values
-STUB_X = (110, 219, 329)
-AOD_X = (156, 282)
+TIME_TOP = 176
+DAY_X, DATE_X = 105, 209
+STAMP_X, STAMP_Y = 319, 147
+FIELD_Y = 152          # centre of the day / date values
+LABEL_Y = 129
+STUB_X = (111, 219, 327)
+STUB_LABEL_Y, STUB_VALUE_Y = 299, 321
+CODE_Y0, CODE_Y1 = 343, 363
 
 
 def _canvas(S):
@@ -140,16 +144,25 @@ def header(S):
     u = S / 438 * K
     m = _canvas(S)
     d = ImageDraw.Draw(m)
-    label(d, u, "BOARDING PASS", 232, 91, 19, gap=2.2)
-    _plane(d, 107 * u, 90 * u, 1.05 * u, 255)
+    label(d, u, "BOARDING PASS", 219, 91, 19, gap=2.2)
+    _plane(d, 94 * u, 90 * u, 1.05 * u, 255)
     return white(_down(S, m))
 
 
 def meridiem(S, word):
     u = S / 438 * K
     m = _canvas(S)
-    label(ImageDraw.Draw(m), u, word, 354, 91, 17, gap=1.2)
+    label(ImageDraw.Draw(m), u, word, 341, 91, 17, gap=1.2)
     return white(_down(S, m))
+
+
+def _barcode(d, u, fill):
+    rnd = random.Random(12)
+    x = 137.0
+    while x < 299:
+        w = rnd.choice((1.2, 1.2, 2.4, 3.6))
+        d.rectangle([x * u, CODE_Y0 * u, (x + w) * u - 1, CODE_Y1 * u], fill=fill)
+        x += w + rnd.choice((1.4, 2.2, 3.0))
 
 
 def printing(S):
@@ -159,14 +172,14 @@ def printing(S):
     m = _canvas(S)
     d = ImageDraw.Draw(m)
     soft = 186
-    label(d, u, "DAY", DAY_X, 130, fill=soft)
-    label(d, u, "DATE", DATE_X, 130, fill=soft)
+    label(d, u, "DAY", DAY_X, LABEL_Y, fill=soft)
+    label(d, u, "DATE", DATE_X, LABEL_Y, fill=soft)
     for x, name in zip(STUB_X, ("SEC", "BATTERY", "STEPS")):
-        label(d, u, name, x, 304, fill=soft)
+        label(d, u, name, x, STUB_LABEL_Y, fill=soft)
     for x in (DAY_X + 49,):
-        d.line([x * u, 126 * u, x * u, 168 * u], fill=60, width=round(1.2 * u))
-    for x in (163, 271):
-        d.line([x * u, 300 * u, x * u, 340 * u], fill=70, width=round(1.2 * u))
+        d.line([x * u, 124 * u, x * u, 165 * u], fill=60, width=round(1.2 * u))
+    for x in (165, 273):
+        d.line([x * u, 294 * u, x * u, 332 * u], fill=70, width=round(1.2 * u))
     # perforation
     x = PX0 + 17
     while x < PX1 - 18:
@@ -180,12 +193,7 @@ def printing(S):
     for x, fill in ((ROUTE_X0 - 18, False), (ROUTE_X1 + 18, True)):
         box = [(x - 5) * u, (ROUTE_Y - 5) * u, (x + 5) * u, (ROUTE_Y + 5) * u]
         d.ellipse(box, outline=255, width=round(2 * u), fill=255 if fill else 0)
-    rnd = random.Random(12)
-    x = 136.0
-    while x < 301:
-        w = rnd.choice((1.2, 1.2, 2.4, 3.6))
-        d.rectangle([x * u, 348 * u, (x + w) * u - 1, 372 * u], fill=235)
-        x += w + rnd.choice((1.4, 2.2, 3.0))
+    _barcode(d, u, 235)
     # fine waves across the stub
     for i in range(10):
         y = TEAR_Y + 12 + i * 8.4
@@ -242,36 +250,39 @@ def word(S, s, size):
     return white(m.resize((w, h), Image.LANCZOS))
 
 
-def outline_digits(imgs, px):
-    """Hollow versions of the time glyphs for the always-on screen: a smooth 2.4 px line, cut from the
-    same face at four times the size."""
-    f = font("SpaceGrotesk", px * 4, wght=700)
-    out = {}
-    for k, im in imgs.items():
-        ch = chr(int(k.split("_")[1], 16))
-        big = Image.new("L", (im.width * 4, im.height * 4), 0)
-        ImageDraw.Draw(big).text((8, 0), ch, font=f, fill=255)
-        edge = ImageChops.subtract(big, big.filter(ImageFilter.MinFilter(21)))
-        out["o" + k] = white(edge.resize(im.size, Image.LANCZOS))
-    return out
+def _fall(S, hi, lo):
+    """Lamp light from the upper left across the pass (L image)."""
+    m = Image.new("L", (64, 64))
+    m.putdata([round(hi + (lo - hi) * max(0.0, min(1.0, ((x + 1.6 * y) / 64 * S - PX0 * S / 438) / (1.55 * S)))) for y in range(64) for x in range(64)])
+    return m.resize((S, S), Image.BILINEAR)
 
 
-def ambient(S):
+def night_band(S):
+    """The header strip in a dark cabin: the same waves, barely lit (tinted with the band colour)."""
+    r, _, _, a = band(S).split()
+    g = ImageChops.multiply(r, _fall(S, 74, 34))
+    return Image.merge("RGBA", (g, g, g, a))
+
+
+def night_route(S):
+    """The dotted route, the perforation and the barcode, turned down."""
     u = S / 438 * K
     m = _canvas(S)
     d = ImageDraw.Draw(m)
-    d.rounded_rectangle([PX0 * u, PY0 * u, PX1 * u, PY1 * u], radius=18 * u, outline=44, width=round(1.2 * u))
-    d.line([PX0 * u, BAND_Y * u, PX1 * u, BAND_Y * u], fill=44, width=round(1.2 * u))
-    x = PX0 + 17
-    while x < PX1 - 18:
-        d.line([x * u, TEAR_Y * u, (x + 6) * u, TEAR_Y * u], fill=80, width=round(1.4 * u))
+    x = ROUTE_X0
+    while x <= ROUTE_X1:
+        d.ellipse([(x - 2) * u, (ROUTE_Y - 2) * u, (x + 2) * u, (ROUTE_Y + 2) * u], fill=125)
+        x += 8.5
+    for x, fill in ((ROUTE_X0 - 18, False), (ROUTE_X1 + 18, True)):
+        box = [(x - 6) * u, (ROUTE_Y - 6) * u, (x + 6) * u, (ROUTE_Y + 6) * u]
+        d.ellipse(box, fill=150)
+        if not fill:
+            d.ellipse([(x - 2.6) * u, (ROUTE_Y - 2.6) * u, (x + 2.6) * u, (ROUTE_Y + 2.6) * u], fill=0)
+    _barcode(d, u, 62)
+    x = PX0 + 62  # the perforation, gone before it reaches either edge
+    while x < PX1 - 66:
+        d.line([x * u, TEAR_Y * u, (x + 6) * u, TEAR_Y * u], fill=int(84 - 34 * abs(x - 216) / 160), width=round(1.6 * u))
         x += 11
-    label(d, u, "BOARDING PASS", 232, 91, 19, fill=105, gap=2.2)
-    _plane(d, 107 * u, 90 * u, 1.05 * u, 105)
-    label(d, u, "DAY", DAY_X, 130, fill=100)
-    label(d, u, "DATE", DATE_X, 130, fill=100)
-    for x, name in zip(AOD_X, ("BATTERY", "STEPS")):  # no seconds here: a centred pair
-        label(d, u, name, x, 304, fill=100)
     return white(_down(S, m))
 
 
@@ -285,19 +296,17 @@ def build(S):
     vfont = digit_font("bv", "SpaceGrotesk", round(27 * s), wght=700, chars="0123456789%")
     timgs, txml, th, tt, tb = tfont
     vimgs, vxml, vh, vt, vb = vfont
-    oimgs = outline_digits(timgs, round(92 * s))
-    oxml = txml.replace('name="bt"', 'name="bo"').replace('resource="bt_', 'resource="obt_')
 
     pm = pass_mask(S)
     shadow_img = silhouette_shadow(white(pm), 7 * s, 190)
     imgs = {"leather": leather(S), "stitch": stitches(S), "pshadow": shadow_img, "paper": paper(S), "band": band(S),
             "header": header(S), "am": meridiem(S, "AM"), "pm": meridiem(S, "PM"), "print": printing(S),
-            "stamp": stamp(S), "plane": plane_sprite(S), "aod": ambient(S)}
+            "stamp": stamp(S), "plane": plane_sprite(S), "nband": night_band(S), "nroute": night_route(S)}
     for i, n in enumerate(DAYS):
         imgs[f"day{i}"] = word(S, n, 27)
     for i, n in enumerate(MONTHS):
         imgs[f"mon{i}"] = word(S, n, 27)
-    for group_ in (timgs, vimgs, oimgs):
+    for group_ in (timgs, vimgs):
         imgs.update(group_)
 
     def at(key, cx, cy, idx=None, cond=None):
@@ -318,7 +327,7 @@ def build(S):
         return tint_el(x, idx) if idx is not None else x
 
     def value(cx, template, params, idx=1):
-        x = text(px(cx) - px(52), px(326) - (vt + vb) // 2, px(104), vh, template, params,
+        x = text(px(cx) - px(52), px(STUB_VALUE_Y) - (vt + vb) // 2, px(104), vh, template, params,
                  size=vh, family="bv", bitmap=True)
         return tint_el(x, idx)
 
@@ -356,20 +365,27 @@ def build(S):
             tinted(full_image("am", S, f'<Transform target="alpha" value="{xml_escape(am)}"/>'), 3),
             tinted(full_image("pm", S, f'<Transform target="alpha" value="{xml_escape(pm_)}"/>'), 3),
             tinted(full_image("print", S), 1),
-            tinted(part_image("stamp", px(332) - stamp_w // 2, px(147) - stamp_w // 2, stamp_w, stamp_w, alpha=215), 4),
+            tinted(part_image("stamp", px(STAMP_X) - stamp_w // 2, px(STAMP_Y) - stamp_w // 2, stamp_w, stamp_w, alpha=215), 4),
         ] + day_and_date(1) + [
             clock("bt", 1),
             plane,
         ] + [value(*v) for v in stub], "active"),
-        group("ambient", S, [full_image("aod", S)] + [x.replace(f'tintColor="{cfg(1)}"', 'tintColor="#ff8d8a82"')
-                                                      for x in day_and_date(1, 254)] + [
-        ] + [value(x, t, q).replace(f'tintColor="{cfg(1)}"', 'tintColor="#ff8d8a82"') for x, (_, t, q) in zip(AOD_X, stub[1:])] + [
-            clock("bo").replace("<DigitalClock ", '<DigitalClock tintColor="#ffb4b0a6" ', 1),
+        group("ambient", S, [
+            tinted(full_image("nband", S), 2),
+            tinted(part_image("header", 0, 0, S, S, alpha=150), 6),
+            tinted(full_image("am", S, f'<Transform target="alpha" value="{xml_escape(am.replace("255", "150"))}"/>'), 6),
+            tinted(full_image("pm", S, f'<Transform target="alpha" value="{xml_escape(pm_.replace("255", "150"))}"/>'), 6),
+            tinted(part_image("stamp", px(STAMP_X) - stamp_w // 2, px(STAMP_Y) - stamp_w // 2, stamp_w, stamp_w, alpha=105), 4),
+            tinted(part_image("nroute", 0, 0, S, S), 6),
+            tinted(part_image("plane", px(219) - imgs["plane"].width // 2, px(ROUTE_Y) - imgs["plane"].height // 2,
+                              imgs["plane"].width, imgs["plane"].height, alpha=200), 4),
+        ] + day_and_date(6, 175) + [
+            clock("bt", 6),
         ], "ambient"),
     ])
     configs, strings = theme_config(THEMES, label="Ticket")
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings,
-            "bitmap_fonts": txml + vxml + oxml}
+            "bitmap_fonts": txml + vxml}
     import mock_face
     spec["preview"] = mock_face.render("boarding", S, "10:08:32", spec=spec).convert("RGB")
     return spec

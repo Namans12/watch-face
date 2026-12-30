@@ -2,7 +2,7 @@
 pockets (one green, at twelve) set exactly on the minutes, chrome diamond deflectors on the hours, a brass
 turret and brass hands. The ivory ball runs round its track once a minute as the seconds."""
 from faces.lib import *
-from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, outline_hand, tinted, shadow_part
+from faces.guilloche import smooth, shadow, silhouette_shadow, facet_hand, metal_cap, tinted, shadow_part
 
 NAME = "Roulette"
 CLOCK = "ANALOG"
@@ -299,32 +299,72 @@ def ball_sprite(S):
     return im.resize((n, n), Image.LANCZOS)
 
 
-def ambient(S):
-    k, c, f = 3, S / 2, S / 438
+def night_wood(S):
+    """The lacquer with the lamp turned low: the upper-left lip and dish, a warm pool on the cone, then black."""
+    c, f = S / 2, S / 438
+    grain = wood(S).convert("L").load()
+    rnd = random.Random(17)
+
+    def fn(x, y):
+        dx, dy = (x - c) / f, (y - c) / f
+        r = math.hypot(dx, dy)
+        L = math.cos(math.atan2(dx, -dy) - math.radians(LIGHT))
+        near = max(0.0, (L - 0.05) / 0.95) ** 2
+        lip = math.exp(-((r - 212) / 4.0) ** 2) * 0.86 * near
+        dish = 0.24 * near * smooth(R_OUT, 182, r) * (1 - smooth(196, 214, r))
+        cone = 0.38 * math.exp(-((dx + 44) ** 2 + (dy + 48) ** 2) / 50.0 ** 2) * (1 - smooth(R_IN - 26, R_IN - 4, r))
+        g = grain[min(S - 1, int(x)), min(S - 1, int(y))] * (lip + dish + cone)
+        g = max(0.0, g - 17) * 1.12
+        g += rnd.random() * min(1.0, g / 4)
+        return (g, g, g)
+    return field(S, fn, dither=0.0)
+
+
+def lamp(S, layer, base, near, far=0.0, sharp=2.0):
+    """A lit layer under a low lamp at the upper left: brightness follows the bearing smoothly, down to black."""
+    c = S / 2
+    n = 110
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        for x in range(n):
+            L = math.cos(math.atan2(x + 0.5 - n / 2, -(y + 0.5 - n / 2)) - math.radians(LIGHT))
+            v = base + near * max(0.0, (L - 0.05) / 0.95) ** sharp + far * max(0.0, -L) ** 6
+            px[x, y] = round(255 * min(1.0, v))
+    m = m.resize((S, S), Image.BICUBIC)
+    rgb_ = ImageChops.multiply(layer.convert("RGB"), Image.merge("RGB", [m] * 3))
+    out = rgb_.point([max(0, v - 8) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(layer.getchannel("A"))
+    return out
+
+
+def dimmed(layer, level):
+    out = layer.convert("RGB").point([round(v * level) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(layer.getchannel("A"))
+    return out
+
+
+def night_top(S, pocket_art, gems, boss):
+    """Pockets and brass rings catching the lamp; diamonds, turret and date frame dimmed whole."""
+    k, f = 4, S / 438
+    top = lamp(S, pocket_art, 0.02, 0.62, 0.12, 2.8)
+    # the green zero is the twelve o'clock mark, so it stays readable
     im, d = canvas(S, k)
-    for ri in (R_OUT, R_IN):
-        d.ellipse(E(c, c, ri * f, k), outline=(104, 80, 40, 255), width=round(1.0 * f * k))
-    for i in range(12):
-        x0, y0 = polar(c, c, (R_IN + 3) * f, i * 30 + 3)
-        x1, y1 = polar(c, c, (R_OUT - 3) * f, i * 30 + 3)
-        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(92, 72, 38, 255), width=round(1.0 * f * k))
-        x0, y0 = polar(c, c, (R_IN + 3) * f, i * 30 - 3)
-        x1, y1 = polar(c, c, (R_OUT - 3) * f, i * 30 - 3)
-        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=(92, 72, 38, 255), width=round(1.0 * f * k))
-    d.polygon(sector(c, c, (R_IN + 4) * f, (R_OUT - 4) * f, -2.2, 2.2, k), fill=(20, 116, 66, 255))
-    for h in range(12):
-        w = 6.0 if h % 3 == 0 else 4.5
-        offs = (-6, 6) if h == 0 else (0,)
-        for off in offs:
-            pts = []
-            for u, v in ((12, 0), (0, w), (-12, 0), (0, -w)):
-                a = math.radians(h * 30)
-                ux, uy = math.sin(a), -math.cos(a)
-                pts.append(((c + (ux * (R_DIA + u) - uy * (v + off)) * f) * k, (c + (uy * (R_DIA + u) + ux * (v + off)) * f) * k))
-            d.line(pts + pts[:2], fill=(148, 152, 160, 255), width=round(1.1 * f * k), joint="curve")
+    c = S / 2
+    for q, col in enumerate(((24, 138, 80), (19, 114, 66), (13, 84, 48))):
+        r0 = R_IN + 4 + (R_OUT - R_IN - 6) * q / 3
+        d.polygon(sector(c, c, r0 * f, (r0 + (R_OUT - R_IN - 6) / 3 + 0.3) * f, -2.3, 2.3, k), fill=col + (255,))
+    top.alpha_composite(down(im, S))
+    top.alpha_composite(dimmed(gems, 0.68))
+    top.alpha_composite(lamp(S, boss, 0.34, 0.30, 0.08, 1.0))
+    # the date aperture: the brass frame, the card in shadow
     x, y, w, h = date_box(S)
-    d.rounded_rectangle([(x - w / 2) * k, (y - h / 2) * k, (x + w / 2) * k, (y + h / 2) * k], radius=4 * k, outline=(110, 86, 44, 255), width=round(1.2 * f * k))
-    return down(im, S)
+    win = dimmed(date_window(S), 0.46)
+    im, d = canvas(S, k)
+    d.rounded_rectangle([(x - w / 2 + 1) * k, (y - h / 2 + 1) * k, (x + w / 2 - 1) * k, (y + h / 2 - 1) * k], radius=4 * f * k, fill=(30, 21, 10, 255))
+    win.alpha_composite(down(im, S))
+    top.alpha_composite(win)
+    return top
 
 
 def date_text(S, colour, weight):
@@ -344,9 +384,10 @@ def ball_part(S, sprite):
 
 def build(S):
     f = S / 438
-    top = pockets(S)
-    top.alpha_composite(deflectors(S))
-    top.alpha_composite(turret(S))
+    ring, gems, boss = pockets(S), deflectors(S), turret(S)
+    top = ring.copy()
+    top.alpha_composite(gems)
+    top.alpha_composite(boss)
     top.alpha_composite(date_window(S))
     imgs = {"wood": wood(S), "gloss": gloss(S), "top": top, "ball": ball_sprite(S),
             "cap": metal_cap(S, 10.5 * f, BRASS, rim="#3a2400", sh=(2, 3, 2.0, 140))}
@@ -354,9 +395,11 @@ def build(S):
     imgs["minute"], ms = hand(S, 151 * f, 13 * f, 27 * f)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.6 * f, 150)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.8 * f, 135)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(214, 176, 100), w=1.6)
-    imgs["minute_aod"] = outline_hand(S, ms, col=(214, 176, 100), w=1.5)
+    imgs["night_wood"] = night_wood(S)
+    imgs["night_top"] = night_top(S, ring, gems, boss)
+    imgs["hour_aod"] = dimmed(imgs["hour"], 0.86)
+    imgs["minute_aod"] = dimmed(imgs["minute"], 0.86)
+    imgs["cap_aod"] = dimmed(imgs["cap"], 0.8)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -374,7 +417,14 @@ def build(S):
             rotating("minute", S, min_expr),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), date_text(S, "#b79c68", "NORMAL"), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("night_wood", S), 0),
+            full_image("night_top", S),
+            date_text(S, "#cdbb8c", "BOLD"),
+            rotating("hour_aod", S, hour_expr),
+            rotating("minute_aod", S, min_expr),
+            full_image("cap_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

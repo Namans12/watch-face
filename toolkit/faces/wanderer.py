@@ -299,8 +299,8 @@ def mesh_phase(phi, th_a, na, nb):
     return phi + 180 - xb * 360.0 / nb
 
 
-RO = 146.0                   # satellite orbit radius (design px)
-RSAT = 18.0                  # satellite radius
+RO = 149.5                   # satellite orbit radius (design px): the middle of the slot
+RSAT = 22.0                  # satellite radius
 SLOT = (124.0, 175.0)        # slot radii
 SPAN = 68.0                  # slot half-angle (deg); the minute arc covers +-60
 COVER = (115.0, 183.0)       # steel disc ring radii
@@ -450,80 +450,81 @@ def numeral_font(Z, size):
     return font("Fraunces", size * Z * 3, wght=640, opsz=36)
 
 
-def satellite(S, Z, text, aod=False):
-    """One satellite at the top of the canvas: bezelled enamel disc, a radial numeral, a gold arrow outward."""
-    c = S / 2
+def satellite(S, Z):
+    """One satellite on a canvas of its own: the bezelled enamel disc."""
     k = 6
     R = RSAT * Z
-    n = int((RSAT * 2 + 18) * Z) // 2 * 2 + 2
-    cx, cy = n / 2, n / 2 + 4 * Z
+    n = int((RSAT * 2 + 24) * Z) // 2 * 2 + 2
+    cx = cy = n / 2
     im = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    if aod:
-        d.ellipse([(cx - R) * k, (cy - R) * k, (cx + R) * k, (cy + R) * k], outline=(150, 154, 168, 255), width=round(1.5 * k))
-        f = numeral_font(Z, 22)
-        t = Image.new("RGBA", (n * 3, n * 3), (0, 0, 0, 0))
-        ImageDraw.Draw(t).text((cx * 3, cy * 3), text, font=f, fill=(170, 174, 190, 255), anchor="mm")
-        out = fin_to(im, (n, n))
-        out.alpha_composite(t.resize((n, n), Image.LANCZOS))
-        ar = [(cx, cy - R - 7.8 * Z), (cx - 4.2 * Z, cy - R - 0.5 * Z), (cx + 4.2 * Z, cy - R - 0.5 * Z)]
-        ad = ImageDraw.Draw(out)
-        ad.polygon(ar, fill=(150, 154, 168, 255))
-        spr = out
-    else:
-        # steel bezel
-        d.ellipse([(cx - R) * k, (cy - R) * k, (cx + R) * k, (cy + R) * k], fill=(120, 124, 134, 255))
-        steps = 14
-        for i in range(steps):
-            t = i / (steps - 1)
-            rr = R * (1.0 - 0.14 * t)
-            g = mix((110, 116, 130), (250, 252, 255), t ** 0.9)
-            ox, oy = -0.03 * R * t, -0.05 * R * t
-            d.ellipse([(cx + ox - rr) * k, (cy + oy - rr) * k, (cx + ox + rr) * k, (cy + oy + rr) * k], fill=tuple(int(v) for v in g) + (255,))
-        ri = R * 0.80
-        d.ellipse([(cx - ri) * k, (cy - ri) * k, (cx + ri) * k, (cy + ri) * k], fill=(150, 144, 128, 255))
-        for i in range(16):  # enamel dome: lit from upper left
-            t = i / 15
-            rr = ri * (0.99 - 0.55 * t)
-            ox, oy = -0.14 * ri * t, -0.18 * ri * t
-            g = mix((206, 198, 176), (252, 248, 236), t ** 0.8)
-            d.ellipse([(cx + ox - rr) * k, (cy + oy - rr) * k, (cx + ox + rr) * k, (cy + oy + rr) * k], fill=tuple(int(v) for v in g) + (255,))
-        # gold arrow pointing out toward the minute arc
-        ar = [(cx, cy - R - 7.8 * Z), (cx - 4.4 * Z, cy - R + 0.5 * Z), (cx + 4.4 * Z, cy - R + 0.5 * Z)]
-        d.polygon([(x * k, y * k) for x, y in ar], fill=GOLD_L + (255,))
-        d.polygon([(x * k, y * k) for x, y in [ar[0], ar[1], (cx, cy - R)]], fill=(255, 228, 150, 255))
-        d.polygon([(x * k, y * k) for x, y in [ar[0], ar[2], (cx, cy - R)]], fill=(160, 120, 54, 255))
-        out = fin_to(im, (n, n))
-        t = Image.new("RGBA", (n * 3, n * 3), (0, 0, 0, 0))
-        ImageDraw.Draw(t).text((cx * 3, (cy + 0.5 * Z) * 3), text, font=numeral_font(Z, 23), fill=(16, 26, 62, 255), anchor="mm")
-        out.alpha_composite(t.resize((n, n), Image.LANCZOS))
-        spr = drop(out, 1, 3, 2.4, 170)
-    full = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    full.alpha_composite(spr, (round(c - n / 2), round(c - RO * Z - cy)))
-    return full
+    # steel bezel
+    d.ellipse([(cx - R) * k, (cy - R) * k, (cx + R) * k, (cy + R) * k], fill=(120, 124, 134, 255))
+    steps = 14
+    for i in range(steps):
+        t = i / (steps - 1)
+        rr = R * (1.0 - 0.11 * t)
+        g = mix((110, 116, 130), (250, 252, 255), t ** 0.9)
+        ox, oy = -0.02 * R * t, -0.04 * R * t
+        d.ellipse([(cx + ox - rr) * k, (cy + oy - rr) * k, (cx + ox + rr) * k, (cy + oy + rr) * k], fill=tuple(int(v) for v in g) + (255,))
+    ri = R * 0.85
+    d.ellipse([(cx - ri) * k, (cy - ri) * k, (cx + ri) * k, (cy + ri) * k], fill=(150, 144, 128, 255))
+    for i in range(16):  # enamel dome, softly lit
+        t = i / 15
+        rr = ri * (0.99 - 0.55 * t)
+        ox, oy = -0.1 * ri * t, -0.12 * ri * t
+        g = mix((222, 214, 192), (253, 249, 238), t ** 0.8)
+        d.ellipse([(cx + ox - rr) * k, (cy + oy - rr) * k, (cx + ox + rr) * k, (cy + oy + rr) * k], fill=tuple(int(v) for v in g) + (255,))
+    return drop(fin_to(im, (n, n)), 1, 3, 2.4, 170)
 
 
-def track_layer(S, Z):
-    """The printed 0-60 minute arc: 120 degrees across the top, outside the steel disc."""
+def arrow(S, Z):
+    """The gold minute arrow of the leading satellite, drawn above the steel so it reaches the scale.
+    Returns a sprite whose tip is at the top; its foot sits on the satellite's bezel."""
+    k = 6
+    w, h = round(18 * Z), round((184.0 - RO - RSAT + 2) * Z)
+    im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    tip, left, right, foot = (w / 2, 0), (w / 2 - 6.8 * Z, h), (w / 2 + 6.8 * Z, h), (w / 2, h - 2.5 * Z)
+    for pts, col in (([tip, left, foot], (255, 228, 150)), ([tip, right, foot], (178, 134, 62))):
+        d.polygon([(x * k, y * k) for x, y in pts], fill=col + (255,))
+    return fin_to(im, (w, h))
+
+
+def numeral(Z, text):
+    """The hour figure alone, centred, so it can stay upright while its satellite travels."""
+    n = int(RSAT * 2 * Z) // 2 * 2
+    t = Image.new("RGBA", (n * 3, n * 3), (0, 0, 0, 0))
+    ImageDraw.Draw(t).text((n * 1.5, n * 1.5), text, font=numeral_font(Z, 29 if len(text) < 2 else 27), fill=(12, 20, 52, 255), anchor="mm")
+    return fin_to(t, (n, n))
+
+
+def track_layer(S, Z, night=False):
+    """The printed 0-60 minute arc: 120 degrees across the top, outside the steel disc.
+    night: the quarter figures only, over the same ticks."""
     c = S / 2
     k = SS
     im, d = canvas(S)
-    r0 = 188.0 * Z
+    r0 = 184.0 * Z
     for m in range(61):
         a = -60 + 2 * m
         five = m % 5 == 0
         x0, y0 = polar(c, c, r0, a)
         x1, y1 = polar(c, c, r0 + (10.5 if five else 6.0) * Z, a)
-        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=IVORY + (245 if five else 190,), width=round((1.7 if five else 0.9) * k))
+        d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=IVORY + (255 if five else 170,), width=round((2.2 if five else 1.0) * k))
     pts = [polar(c * k, c * k, r0 * k, -60 + 120 * i / 60) for i in range(61)]
-    d.line(pts, fill=IVORY + (150,), width=round(0.8 * k))
+    d.line(pts, fill=IVORY + (170,), width=round(1.1 * k))
     out = down(im, S)
     t = Image.new("RGBA", (S * 3, S * 3), (0, 0, 0, 0))
     td = ImageDraw.Draw(t)
-    f = font("Fraunces", 12.5 * Z * 3, wght=520, opsz=14)
+    big = font("Fraunces", 18.5 * Z * 3, wght=660, opsz=18)
+    small = font("Fraunces", 13 * Z * 3, wght=560, opsz=14)
     for m in range(0, 61, 5):
-        x, y = polar(c * 3, c * 3, 209.8 * Z * 3, -60 + 2 * m)
-        td.text((x, y), str(m), font=f, fill=IVORY + (245,), anchor="mm")
+        quarter = m % 15 == 0
+        if night and not quarter:
+            continue
+        x, y = polar(c * 3, c * 3, 206.0 * Z * 3, -60 + 2 * m)
+        td.text((x, y), str(m), font=big if quarter else small, fill=IVORY + (255 if quarter else 220,), anchor="mm")
     out.alpha_composite(down(t, S))
     return out
 
@@ -621,18 +622,43 @@ def outer_ring(S, Z):
     return fin(with_alpha(shade(base, relief(m, 1.0 * Z * k, 3.2), 1.1, 1.0), m), S)
 
 
-def hand_aod_ticks(S, Z):
+def turned_down(im, level, gamma=1.0, light=None):
+    """The same artwork dimmed by a smooth curve (no cut, so nothing breaks into pieces), optionally
+    under an L light map."""
+    im = im.convert("RGBA")
+    rgb = im.convert("RGB")
+    if light is not None:
+        rgb = ImageChops.multiply(rgb, Image.merge("RGB", [light] * 3))
+    out = rgb.point([round(255 * level * (v / 255) ** gamma) for v in range(256)] * 3).convert("RGBA")
+    out.putalpha(im.getchannel("A"))
+    return out
+
+
+def night_sky(S, Z, sky):
+    """A faint blue glow in the middle of the night, running into true black with no edge."""
     c = S / 2
-    im, d = canvas(S)
-    for m in range(0, 61, 5):
-        x0, y0 = polar(c, c, 188.0 * Z, -60 + 2 * m)
-        x1, y1 = polar(c, c, 198.0 * Z, -60 + 2 * m)
-        d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(110, 114, 126, 255), width=round(1.6 * SS))
-    pts = [polar(c * SS, c * SS, 175 * Z * SS, -SPAN + 2 * SPAN * i / 40) for i in range(41)]
-    d.line(pts, fill=(70, 74, 88, 255), width=round(1.2 * SS))
-    pts = [polar(c * SS, c * SS, 124 * Z * SS, -SPAN + 2 * SPAN * i / 40) for i in range(41)]
-    d.line(pts, fill=(70, 74, 88, 255), width=round(1.2 * SS))
-    return down(im, S)
+
+    def pool(x, y):
+        r = math.hypot(x - c, y - c) / (115.0 * Z)
+        return (255 * max(0.0, 1 - r * r) ** 1.3,) * 3
+    lit = ImageChops.multiply(sky.convert("RGB"), field(S, pool, dither=1.4))
+    return lit.point(lambda v: max(0, round(v * 0.62) - 3)).convert("RGBA")
+
+
+def top_light(S, Z):
+    """Light from above and left for the steel and the rim: strongest over the slot, gone below the middle."""
+    c = S / 2
+
+    def f(x, y):
+        down_ = smooth(c - 120 * Z, c + 40 * Z, y)
+        side = 1.0 - 0.35 * smooth(c - 150 * Z, c + 190 * Z, x)
+        return (255 * (1 - down_) * side,) * 3
+    return field(S, f, dither=0.8).convert("L")
+
+
+def active(s):
+    """1 while satellite s carries the current hour, else 0."""
+    return f"(1 - clamp(([HOUR_0_11] + {s}) % 3, 0, 1))"
 
 
 def sat_alpha(s, n):
@@ -640,11 +666,6 @@ def sat_alpha(s, n):
     if n == 0:
         return f"255 * clamp(clamp({x}, 0, 1) * clamp(3 - {x}, 0, 1) + clamp({x} - 11, 0, 1), 0, 1)"
     return f"255 * clamp({x} - {3 * n - 1}, 0, 1) * clamp({3 * n + 3} - {x}, 0, 1)"
-
-
-def sat_alpha_aod(s, n):
-    t = (3 * n - s) % 12
-    return f"110 * clamp(1 - ([HOUR_0_11] - {t}) * ([HOUR_0_11] - {t}), 0, 1)"
 
 
 def build(S):
@@ -661,25 +682,54 @@ def build(S):
     imgs["secdial"] = sec_recess(S, Z)
     ns = int(2 * SEC_R * Z) // 2 * 2
     imgs["sec_h"] = sec_hand(ns, Z)
-    imgs["aod"] = hand_aod_ticks(S, Z)
-    sats = []
-    sats_aod = []
-    for s in range(3):
+    imgs["sat"] = satellite(S, Z)
+    imgs["arrow"] = arrow(S, Z)
+    for h in range(1, 13):
+        imgs[f"num_{h}"] = numeral(Z, str(h))
+
+    # always-on: the same dial with the lights down
+    light = top_light(S, Z)
+    imgs["aod_sky"] = night_sky(S, Z, imgs["sky"])
+    imgs["aod_stars"] = turned_down(imgs["stars_in"], 0.55)
+    imgs["aod_cover"] = turned_down(imgs["cover"], 0.72, 2.2, light)
+    imgs["arrow_aod"] = turned_down(imgs["arrow"], 0.84)
+    imgs["aod_track"] = turned_down(track_layer(S, Z, night=True), 0.8)
+    imgs["aod_star"] = turned_down(imgs["star"], 0.5, 1.2)
+    imgs["sat_aod"] = turned_down(imgs["sat"], 0.84)
+
+    # satellite s sits at -60 + 120 * (hour + s) + 2 * minutes degrees and shows only while in the slot.
+    # Its disc turns with it; the figure counter-turns to stay upright. The waiting and leaving
+    # satellites are held back, so the one that tells the time is the bright one.
+    nb = imgs["sat"].width
+    nn = imgs["num_1"].width
+    def orbit(s, night):
+        ang = f"-60 + 120 * ([HOUR_0_11] + {s}) + 2 * ([MINUTE]" + (")" if night else " + [SECOND] / 60)")
+        level = f"255 * {active(s)}" if night else f"(105 + 150 * {active(s)})"
+        px, py = round(c - nb / 2), round(c - RO * Z - nb / 2)
+        qx, qy = round(c - nn / 2), round(c - RO * Z - nn / 2)
+        kids = [f'<PartImage x="{px}" y="{py}" width="{nb}" height="{nb}">'
+                f'<Transform target="alpha" value="{xml_escape(level)}"/><Image resource="{"sat_aod" if night else "sat"}"/></PartImage>']
         for n in range(4):
-            key = f"sat_{s}_{n}"
-            imgs[key] = satellite(S, Z, str(_hour(s, n)))
-            imgs[key + "_a"] = satellite(S, Z, str(_hour(s, n)), aod=True)
-    # angle of satellite s: -60 + 120 * (hour + s) + 2 * minutes (degrees); it only shows while in the slot
-    for s in range(3):
-        ang = f"-60 + 120 * ([HOUR_0_11] + {s}) + 2 * ([MINUTE] + [SECOND] / 60)"
-        for n in range(4):
-            key = f"sat_{s}_{n}"
-            sats.append(f'<PartImage x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">'
-                        f'<Transform target="angle" value="{xml_escape(ang)}"/>'
-                        f'<Transform target="alpha" value="{xml_escape(sat_alpha(s, n))}"/><Image resource="{key}"/></PartImage>')
-            sats_aod.append(f'<PartImage x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5" alpha="0">'
-                            f'<Transform target="angle" value="{xml_escape(ang)}"/>'
-                            f'<Transform target="alpha" value="{xml_escape(sat_alpha_aod(s, n))}"/><Image resource="{key}_a"/></PartImage>')
+            a = f"({sat_alpha(s, n)}) * {level} / 255"
+            h = _hour(s, n)
+            kids.append(f'<PartImage x="{qx}" y="{qy}" width="{nn}" height="{nn}" pivotX="0.5" pivotY="0.5">'
+                        f'<Transform target="angle" value="{xml_escape(f"0 - ({ang})")}"/>'
+                        f'<Transform target="alpha" value="{xml_escape(a)}"/><Image resource="num_{h}{"_a" if night else ""}"/></PartImage>')
+        return (f'<Group name="{"night" if night else "day"}_sat{s}" x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">'
+                f'<Transform target="angle" value="{xml_escape(ang)}"/>' + "".join(kids) + '</Group>')
+    aw, ah = imgs["arrow"].size
+    ax, ay = round(c - aw / 2), round(c - 184.0 * Z)
+
+    def pointer(s, night):
+        ang = f"-60 + 120 * ([HOUR_0_11] + {s}) + 2 * ([MINUTE]" + (")" if night else " + [SECOND] / 60)")
+        return (f'<Group name="{"night" if night else "day"}_arrow{s}" x="0" y="0" width="{S}" height="{S}" pivotX="0.5" pivotY="0.5">'
+                f'<Transform target="angle" value="{xml_escape(ang)}"/>'
+                f'<PartImage x="{ax}" y="{ay}" width="{aw}" height="{ah}"><Transform target="alpha" value="{xml_escape(f"255 * {active(s)}")}"/>'
+                f'<Image resource="{"arrow_aod" if night else "arrow"}"/></PartImage></Group>')
+    for h in range(1, 13):
+        imgs[f"num_{h}_a"] = turned_down(imgs[f"num_{h}"], 0.84)
+    sats = [orbit(s, False) for s in range(3)]
+    sats_aod = [orbit(s, True) for s in range(3)]
     star_expr = "([HOUR_0_11] * 60 + [MINUTE]) * 0.5"
     sexpr, sanim = sec_spin(1)
     scx, scy = round(c + SEC_P[0] * Z), round(c + SEC_P[1] * Z)
@@ -693,11 +743,20 @@ def build(S):
             full_image("cover", S),
             full_image("rim", S),
             full_image("track", S),
+            *[pointer(s, False) for s in range(3)],
             full_image("star", S),
             full_image("secdial", S),
             place_rot("sec_h", scx, scy, ns, sexpr, sanim),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), *sats_aod], "ambient"),
+        group("ambient", S, [
+            full_image("aod_sky", S),
+            rotating("aod_stars", S, star_expr),
+            full_image("aod_cover", S),
+            *sats_aod,
+            full_image("aod_track", S),
+            *[pointer(s, True) for s in range(3)],
+            full_image("aod_star", S),
+        ], "ambient"),
     ])
     # preview at 10:08:32: hour 10 -> satellite s with (h + s) % 3 == 0 is s=2 (angle -60 + 120*12 + 16.5)
     pv = imgs["sky"].convert("RGBA")
@@ -706,14 +765,23 @@ def build(S):
     pv.alpha_composite(imgs["floor"])
     hh, mm = 10, 8 + 32 / 60
     for s in range(3):
+        ang = -60 + 120 * (hh + s) + 2 * mm
+        a = 255 if (hh + s) % 3 == 0 else 105
         for n in range(4):
             x = hh + s + 1
-            vis = (1 <= x <= 2 or x >= 12) if n == 0 else (3 * n <= x < 3 * n + 3)
-            if vis:
-                ang = -60 + 120 * (hh + s) + 2 * mm
-                pv.alpha_composite(imgs[f"sat_{s}_{n}"].rotate(-ang, resample=Image.BICUBIC))
+            if (1 <= x <= 2 or x >= 12) if n == 0 else (3 * n <= x < 3 * n + 3):
+                lay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+                lay.alpha_composite(imgs["sat"], (round(c - nb / 2), round(c - RO * Z - nb / 2)))
+                lay = lay.rotate(-ang, resample=Image.BICUBIC)
+                ux, uy = polar(c, c, RO * Z, ang)
+                lay.alpha_composite(imgs[f"num_{_hour(s, n)}"], (round(ux - nn / 2), round(uy - nn / 2)))
+                lay.putalpha(lay.getchannel("A").point(lambda v: v * a // 255))
+                pv.alpha_composite(lay)
     for key in ("cover", "rim", "track", "star", "secdial"):
         pv.alpha_composite(imgs[key])
+    lay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    lay.alpha_composite(imgs["arrow"], (ax, ay))
+    pv.alpha_composite(lay.rotate(-(-60 + 2 * mm), resample=Image.BICUBIC))
     g = imgs["sec_h"].rotate(-32 * 6, resample=Image.BICUBIC)
     pv.alpha_composite(g, (scx - g.width // 2, scy - g.height // 2))
     return {"images": imgs, "scene": scene, "preview": circle_clip(pv).convert("RGB")}

@@ -2,7 +2,7 @@
 fades into the sunset as it meets the horizon; two customisable dials rest on the sand
 (steps and heart rate by default; long-press the face to swap in anything)."""
 from faces.lib import *
-from faces.dune import landscape
+from faces.dune import landscape, night_landscape
 
 NAME = "Dune Digital"
 CLOCK = "DIGITAL"
@@ -26,12 +26,13 @@ def melt(imgs, t, b, keep=0.38, floor=0.0, opacity=1.0):
 def build(S):
     c = S / 2
     imgs = {}
-    imgs["bg"], imgs["bg_aod"] = landscape(S, sun=(0.5, 0.635), dots=False)
+    imgs["bg"], _ = landscape(S, sun=(0.5, 0.635), dots=False)
+    imgs["bg_aod"] = night_landscape(S, sun=(0.5, 0.635), dots=False, level=0.62)
     # bolder, sky-tinted and translucent: the dusk shows through the digits
     di, dx, size, t, b = digit_font("dt", "Outfit", S * 0.31, wght=380, colour="#fff0f2", to="#f6a8c2")
     melt(di, t, b, keep=1.0, floor=1.0, opacity=0.45)
-    da, dax, sa, _, _ = digit_font("dz", "Outfit", S * 0.31, wght=180, colour="#9a8478")
-    melt(da, t, b, keep=0.4, floor=0.25)
+    # always-on: the very same glyphs, solid and softly lit, so nothing moves on wake
+    da, dax, sa, _, _ = digit_font("dz", "Outfit", S * 0.31, wght=380, colour="#b4a4a2", to="#94707e")
     imgs.update(di)
     imgs.update(da)
     ty = S * 0.49 - b  # digits sit high in the sky; their foot melts into the purple/pink blend
@@ -47,7 +48,11 @@ def build(S):
             time_text("h:mm", 0, ty, S, size, "dt", size),
         ], "active"),
         *slots,
-        group("ambient", S, [full_image("bg_aod", S), time_text("h:mm", 0, ty, S, sa, "dz", sa)], "ambient"),
+        group("ambient", S, [
+            full_image("bg_aod", S),
+            text(0, ty + t - S * 0.115, S, 36, "%s %s", ["[DAY_OF_WEEK_S]", "[DAY]"], size=24, color="#877078", letter_spacing=0.3),
+            time_text("h:mm", 0, ty, S, sa, "dz", sa),
+        ], "ambient"),
     ])
     return {"images": imgs, "scene": scene, "bitmap_fonts": dx + "\n    " + dax, "preview": imgs["bg"],
             "strings": {"slot_left": "Left dial", "slot_right": "Right dial"}}

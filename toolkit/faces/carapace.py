@@ -4,6 +4,7 @@ interlocking carbon, nylon and blasted plates held by hex bolts, and a sculpted 
 middle. Faceted lumed sword hands and a slim brushed seconds hand move over it, and the satin sheen on
 the shell shifts with wrist tilt."""
 from faces.lib import *
+from faces.guilloche import night_hand
 
 NAME = "Carapace"
 CLOCK = "ANALOG"
@@ -291,6 +292,14 @@ def _channel_pixel(x, y, r, th):
     return v
 
 
+def _shade_side(S):
+    """0 across the middle and the lit side, rising smoothly to 1 at the lower right."""
+    n = 110
+    m = Image.new("L", (n, n))
+    m.putdata([int(255 * _smooth(-0.05, 0.75, ((i + 0.5) / n + (j + 0.5) / n - 1) * 1.414)) for j in range(n) for i in range(n)])
+    return m.resize((S, S), Image.BICUBIC)
+
+
 def base_art(S):
     N = S * K
     u = N / 438.0
@@ -325,6 +334,7 @@ def base_art(S):
                     v = _channel_pixel(x, y, r, th)
             buf[row + i] = 255 if v >= 1 else 0 if v <= 0 else int(v * 255)
     g = Image.frombytes("L", (N, N), bytes(buf)).resize((S, S), Image.LANCZOS)
+    g = ImageChops.add(g, ImageChops.multiply(g.point(lambda v: min(255, int(v * 0.55) + 12)), _shade_side(S)))
     # cool gunmetal cast, one level of dither
     rnd = random.Random(5)
     dn = Image.frombytes("L", (S, S), bytes(rnd.choice((127, 128, 128, 129)) for _ in range(S * S)))
@@ -571,7 +581,7 @@ def bounce_art(S, shell):
 
 # ---------------------------------------------------------------- hands and hub
 
-def hand(S, length, width, tail):
+def hand(S, length, width, tail, waist=None):
     """Faceted gunmetal sword with a bright lume blade."""
     k = 5
     u = S / 438.0 * k
@@ -579,7 +589,10 @@ def hand(S, length, width, tail):
     im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     h = width / 2.0
-    side = [(h * 0.55, 0), (h * 0.55, -16), (h, -30), (h * 0.80, -length + 20), (0, -length)]
+    if waist is None:
+        side = [(h * 0.55, 0), (h * 0.55, -16), (h, -30), (h * 0.80, -length + 20), (0, -length)]
+    else:
+        side = [(h * 0.42, 0), (h * 0.42, -16), (h * waist, -34), (h, -length + 27), (0, -length)]
     tl = [(h * 0.42, tail), (h * 0.55, 0)]
 
     def P(pts, s):
@@ -590,12 +603,21 @@ def hand(S, length, width, tail):
     d.line(P([(0, tail)] + tl + side[1:], -1), fill=(226, 230, 238, 255), width=round(1.1 * u), joint="curve")
     d.line(P([(0, tail)] + tl + side[1:], 1), fill=(140, 145, 156, 255), width=round(0.9 * u), joint="curve")
     lh = h * 0.56
-    lume = [(lh * 0.75, -27), (lh, -36), (lh * 0.80, -length + 22), (0, -length + 9)]
-    frame = [(lh * 0.75 + 1.3, -25.5), (lh + 1.3, -36), (lh * 0.80 + 1.3, -length + 21), (0, -length + 6)]
+    if waist is None:
+        lume = [(lh * 0.75, -27), (lh, -36), (lh * 0.80, -length + 22), (0, -length + 9)]
+        frame = [(lh * 0.75 + 1.3, -25.5), (lh + 1.3, -36), (lh * 0.80 + 1.3, -length + 21), (0, -length + 6)]
+    else:  # a short broad lume leaf in the head only; the neck stays dark metal
+        lume = [(1.6, -length + 50), (lh * 0.7, -length + 40), (lh, -length + 26), (0, -length + 9)]
+        frame = [(2.9, -length + 52), (lh * 0.7 + 1.3, -length + 41), (lh + 1.3, -length + 26), (0, -length + 6)]
     d.polygon(P(frame, 1) + P(frame[::-1], -1), fill=(18, 19, 23, 255))
     for s, col in ((-1, (255, 255, 255)), (1, (221, 230, 233))):
-        d.polygon(P([(0, -27)] + lume, s), fill=col + (255,))
-    return im.resize((S, S), Image.LANCZOS)
+        d.polygon(P([(0, -27 if waist is None else -length + 52)] + lume, s), fill=col + (255,))
+    im = im.resize((S, S), Image.LANCZOS)
+    # a dark keyline, so one hand stands off the other where they cross
+    key = Image.new("RGBA", im.size, (6, 7, 9, 0))
+    key.putalpha(im.getchannel("A").filter(ImageFilter.MaxFilter(3)).point(lambda v: v * 235 // 255))
+    key.alpha_composite(im)
+    return key
 
 
 def hub(S):
@@ -614,44 +636,55 @@ def hub(S):
 
 # ---------------------------------------------------------------- always-on
 
-def ambient_art(S, shell):
-    k = 4
-    u = S / 438.0 * k
-    c = S * k / 2
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
+def _night_light(S, lo, hi):
+    """A fixed light map over the face: hi towards the upper left, lo towards the lower right."""
+    n = 110
+    out = []
+    for j in range(n):
+        y = (j + 0.5) * 438 / n - 219
+        for i in range(n):
+            x = (i + 0.5) * 438 / n - 219
+            out.append(int(255 * (lo + (hi - lo) * _smooth(-95.0, 85.0, -(x + y) / 1.414))))
+    m = Image.new("L", (n, n))
+    m.putdata(out)
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def night_shell(S, shell, satin):
+    """(the sculpted shell with the lights down, its satin highlight). Both grey, tinted live."""
+    u = S / 438.0
+    v = shell.getchannel("R").point([min(255, int(255 * (x / 255) ** 1.3 * 0.90) + 7) for x in range(256)])
+    v = ImageChops.multiply(v, _night_light(S, 0.42, 1.0))
+    out = Image.merge("RGB", [v] * 3).convert("RGBA")
+    out.putalpha(shell.getchannel("A"))
+    hl = satin.copy()
+    hl.putalpha(satin.getchannel("A").filter(ImageFilter.GaussianBlur(1.0 * u)).point(lambda x: x * 100 // 255))
+    return out, hl
+
+
+def night_metal(S, base, shell):
+    """The engraved hour ticks, and the upper-left bezel blocks as a faint brushed sheen."""
+    g = base.convert("RGB")
+    u = S * 4 / 438.0
+    c = S * 2
+    m = Image.new("L", (S * 4, S * 4), 0)
+    d = ImageDraw.Draw(m)
     for h in range(12):
-        for off in ((-4.5, 4.5) if h == 0 else (0,)):
-            a = math.radians(h * 30)
-            ox, oy = math.cos(a) * off, math.sin(a) * off
-            x0, y0 = polar(0, 0, 193, h * 30)
-            x1, y1 = polar(0, 0, 211, h * 30)
-            d.line([c + (x0 + ox) * u, c + (y0 + oy) * u, c + (x1 + ox) * u, c + (y1 + oy) * u],
-                   fill=(132, 136, 146, 255), width=round(2.6 * u))
-    marks = im.resize((S, S), Image.LANCZOS)
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 255))
-    # the shell as a whisper of an outline
-    a = shell.getchannel("A")
-    edge = ImageChops.subtract(a, a.filter(ImageFilter.MinFilter(3)))
-    ghost = Image.new("RGBA", (S, S), (62, 66, 76, 0))
-    ghost.putalpha(edge)
-    out.alpha_composite(ghost)
-    out.alpha_composite(marks)
-    return out.convert("RGB")
-
-
-def ambient_hand(S, length, width):
-    k = 4
-    u = S / 438.0 * k
-    c = S * k / 2
-    im = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    h = width / 2.0
-    pts = [(-h * 0.55, -16), (-h, -30), (-h * 0.8, -length + 20), (0, -length), (h * 0.8, -length + 20), (h, -30), (h * 0.55, -16)]
-    d.line([(c + x * u, c + y * u) for x, y in pts + pts[:1]], fill=(116, 120, 130, 255), width=round(1.5 * u), joint="curve")
-    d.line([c, c - 34 * u, c, c - (length - 16) * u], fill=(178, 184, 190, 255), width=round(2.0 * u))
-    d.ellipse([c - 5 * u, c - 5 * u, c + 5 * u, c + 5 * u], outline=(116, 120, 130, 255), width=round(1.5 * u))
-    return im.resize((S, S), Image.LANCZOS)
+        x0, y0 = polar(0, 0, 172.6, h * 30)
+        x1, y1 = polar(0, 0, 183.4, h * 30)
+        d.line([c + x0 * u, c + y0 * u, c + x1 * u, c + y1 * u], fill=255, width=round((9.6 if h == 0 else 4.6) * u))
+    ticks = m.resize((S, S), Image.LANCZOS)
+    ring = Image.new("L", (S * 4, S * 4), 0)
+    d = ImageDraw.Draw(ring)
+    d.ellipse([0, 0, S * 4, S * 4], fill=255)
+    d.ellipse([c - R_BEZEL0 * u] * 2 + [c + R_BEZEL0 * u] * 2, fill=0)
+    n = 110
+    lamp = Image.new("L", (n, n))
+    lamp.putdata([int(255 * 0.28 * max(0.0, -(i + j + 1 - n) / (1.414 * max(1.0, math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2)))) ** 3)
+                  for j in range(n) for i in range(n)])
+    weight = ImageChops.multiply(ring.resize((S, S), Image.LANCZOS), lamp.resize((S, S), Image.BICUBIC))
+    weight = ImageChops.lighter(weight, ticks.point(lambda v: v * 190 // 255))
+    return ImageChops.multiply(g, Image.merge("RGB", [weight] * 3))
 
 
 # ---------------------------------------------------------------- scene
@@ -707,13 +740,16 @@ def build(S):
     base.alpha_composite(cast(shell, round(9 * u), round(13 * u), 7 * u, 215))
     base.alpha_composite(cast(shell, round(2 * u), round(3 * u), 2 * u, 210))
     imgs = {"base": base.convert("RGB"), "shell": shell, "sheen": sheen_art(S, shell), "bounce": bounce_art(S, shell), "hub": hub(S),
-            "aod": ambient_art(S, shell)}
-    imgs["hour"] = hand(S, 112, 23, 24)
-    imgs["minute"] = hand(S, 168, 18, 28)
+            }
+    imgs["hour"] = hand(S, 112, 25, 24, waist=0.50)
+    imgs["minute"] = hand(S, 168, 15, 28)
     imgs["hour_sh"] = cast(imgs["hour"], 0, 0, 3.0 * u, 185)
     imgs["minute_sh"] = cast(imgs["minute"], 0, 0, 3.4 * u, 170)
-    imgs["hour_aod"] = ambient_hand(S, 112, 21)
-    imgs["minute_aod"] = ambient_hand(S, 168, 16)
+    imgs["aod"] = night_metal(S, imgs["base"], shell)
+    imgs["aod_shell"], imgs["aod_satin"] = night_shell(S, shell, imgs["sheen"])
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=56, hi=228)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=56, hi=228)
+    imgs["hub_aod"] = night_hand(imgs["hub"], lo=30, hi=150, halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -742,7 +778,14 @@ def build(S):
             seconds_hand(S, True),
             seconds_hand(S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            full_image("aod", S),
+            _tinted(full_image("aod_shell", S), 4),
+            _tinted(full_image("aod_satin", S), 6),
+            _tinted(part_image("bounce", 0, 0, S, S, alpha=120), 0),  # the ring colour, faint on the lower right
+            hands(S, "hour_aod", "minute_aod"),
+            full_image("hub_aod", S),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

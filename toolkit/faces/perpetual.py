@@ -3,19 +3,19 @@ Three recessed registers with concentric azurage: the day of the week at nine, t
 (both read by their own small hands) and, at six, the real phase of the moon over a framed date.
 Faceted applied indices, slim dauphine hands and a hair-fine centre seconds hand."""
 from faces.lib import *
-from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track, outline_hand,
-                             tinted, shadow_part, shadow_second, second_hand)
+from faces.guilloche import (smooth, shadow, silhouette_shadow, facet_hand, metal_cap, hair_track,
+                             tinted, shadow_part, shadow_second, second_hand, night_hand)
 from faces.moonphase import moon_phases, phase_alpha
 
 NAME = "Perpetual"
 CLOCK = "ANALOG"
 
 # dial, register floor, print, polished metal of indices + hands, seconds + register hands, date numeral,
-# case rim and applied rings, sheen of the dial
+# case rim and applied rings, sheen of the dial, the dial's glow on always-on
 THEMES = [
-    ("Salmon", ["#eca47e", "#e0956f", "#33201c", "#eeeae6", "#1c3170", "#33201c", "#efe9e3", "#ffd9bd"]),
-    ("Ivory", ["#efe3c6", "#e4d6b5", "#342a1f", "#ffd78e", "#1f3468", "#342a1f", "#f5cd80", "#fffaec"]),
-    ("Midnight", ["#1d2f5c", "#152446", "#eadfc4", "#ffd995", "#f3daa0", "#f5e9cc", "#eec77f", "#5f8ce0"]),
+    ("Salmon", ["#eca47e", "#e0956f", "#33201c", "#eeeae6", "#1c3170", "#33201c", "#efe9e3", "#ffd9bd", "#e8936a"]),
+    ("Ivory", ["#efe3c6", "#e4d6b5", "#342a1f", "#ffd78e", "#1f3468", "#342a1f", "#f5cd80", "#fffaec", "#d6c6a0"]),
+    ("Midnight", ["#1d2f5c", "#152446", "#eadfc4", "#ffd995", "#f3daa0", "#f5e9cc", "#eec77f", "#5f8ce0", "#6b98ee"]),
 ]
 
 K = SS
@@ -395,22 +395,71 @@ def pins(S):
     return down(im, S)
 
 
-def ambient(S):
+# ------------------------------------------------------------------------------------- always-on
+
+def night_dial(S):
+    """The dial by night (greyscale, tinted with the dial colour): the sunburst catching the light in a soft wedge
+    from the upper left and a weaker one opposite, brushed fine; everything else is true black."""
     c = S / 2
-    im, d = canvas(S)
-    for h in range(12):
-        for off in ((-3.5, 3.5) if h == 0 else (0,)):
-            x0, y0 = polar(c + off, c, S * 0.40, h * 30)
-            x1, y1 = polar(c + off, c, S * 0.445, h * 30)
-            d.line([x0 * K, y0 * K, x1 * K, y1 * K], fill=(138, 126, 112, 255), width=round(1.8 * K))
-    wx, wy = moon_centre(S)
-    d.ellipse(E(wx, wy, MOON_R + 2), outline=(88, 76, 56, 255), width=K)
-    return down(im, S)
+    rnd = random.Random(8)
+    rays = [rnd.uniform(-1, 1) for _ in range(720)]
+    col = [rnd.uniform(-1, 1) for _ in range(S)]
+
+    def f(x, y):
+        dx, dy = x - c, y - c
+        r = math.hypot(dx, dy)
+        a = math.atan2(dy, dx)
+        u = (a / (2 * math.pi) % 1) * 720
+        j = int(u)
+        ray = rays[j % 720] * (1 - (u - j)) + rays[(j + 1) % 720] * (u - j)
+        axis = math.cos(a - math.radians(-128))
+        lobe = axis ** 4 if axis > 0 else 0.6 * axis ** 4
+        v = 37 * lobe * smooth(6, 0.42 * c, r) * (1 - smooth(0.62 * c, 0.90 * c, r))
+        v *= 1 + 0.15 * ray + 0.14 * col[int(x) % S]
+        v = max(0.0, v - 9) * 1.2
+        return (v, v, v)
+    return field(S, f, dither=0.0)
 
 
-def dimmed(im, f):
-    r, g, b, a = im.split()
-    return Image.merge("RGBA", [ch.point(lambda v: int(v * f)) for ch in (r, g, b)] + [a])
+def night_wells(S):
+    """The two calendar registers and the moon's as real recesses, without print: a crescent of light on the far lip
+    of each turned floor and on its applied ring, the grooves only glinting (greyscale)."""
+    a, b, m, R = geometry(S)
+    k = 3
+    N = S * k
+    out = Image.new("L", (N, N), 0)
+    px = out.load()
+    axis = math.radians(52)  # the far wall of a recess faces the light
+    for n, (cx, cy) in enumerate((a, b, m)):
+        gain = 1.0 if n < 2 else 0.72
+        for y in range((cy - R - 4) * k, (cy + R + 4) * k):
+            for x in range((cx - R - 4) * k, (cx + R + 4) * k):
+                dx, dy = (x + 0.5) / k - cx, (y + 0.5) / k - cy
+                r = math.hypot(dx, dy)
+                if r > R + 2.8:
+                    continue
+                th = math.atan2(dy, dx)
+                far = max(0.0, math.cos(th - axis))
+                near = max(0.0, -math.cos(th - axis))
+                if r >= R - 0.4:  # the applied ring: polished, lit at the upper left, answered at the lower right
+                    v = 6 + 120 * near ** 3 + 62 * far ** 4
+                else:
+                    groove = 0.5 + 0.5 * math.sin(2 * math.pi * r / 4.0)
+                    glint = abs(math.cos(th - math.radians(-128))) ** 6
+                    v = (34 * glint * groove ** 2) * smooth(3, R * 0.6, r) + 74 * far ** 2 * smooth(R - 9, R - 1, r)
+                px[x, y] = int(v * gain)
+    return out.resize((S, S), Image.LANCZOS)
+
+
+def night_plate(S):
+    """The sheen with the three recesses cut into it, one image."""
+    a, b, m, R = geometry(S)
+    holes = Image.new("L", (S * K, S * K), 0)
+    for cx, cy in (a, b, m):
+        ImageDraw.Draw(holes).ellipse(E(cx, cy, R + 2.8), fill=255)
+    out = night_dial(S)
+    out.paste(Image.merge("RGB", [night_wells(S)] * 3), (0, 0), holes.resize((S, S), Image.LANCZOS))
+    return out
 
 
 def build(S):
@@ -426,14 +475,21 @@ def build(S):
     sw = sprites[0].width
     for day, sp in sprites.items():
         imgs[f"moon_{day}"] = sp
-        imgs[f"moon_dim_{day}"] = dimmed(sp, 0.42)
+        imgs[f"moon_dim_{day}"] = lights_down(sp, level=0.94, black=0.01, sat=1.0)
     imgs["hour"], hs = dauphine(S, S * 0.265, S * 0.040, S * 0.050, 0.22)
     imgs["minute"], ms = dauphine(S, S * 0.420, S * 0.030, S * 0.062, 0.15)
     imgs["hour_sh"] = silhouette_shadow(imgs["hour"], 2.4, 120)
     imgs["minute_sh"] = silhouette_shadow(imgs["minute"], 2.4, 110)
-    imgs["aod"] = ambient(S)
-    imgs["hour_aod"] = outline_hand(S, hs, col=(168, 154, 134))
-    imgs["minute_aod"] = outline_hand(S, ms, col=(168, 154, 134))
+    # always-on: a dark sheen in the dial colour, the registers as empty recesses, the moon softly lit, solid hands
+    imgs["aod_dial"] = night_plate(S)
+    imgs["aod_markers"] = lights_down(imgs["markers"], level=0.66, black=0.2)
+    imgs["aod_wsky"] = lights_down(imgs["wsky"], level=0.7, black=0.02)
+    imgs["aod_wframe"] = lights_down(imgs["wframe"], level=0.66, black=0.3)
+    imgs["aod_dframe"] = lights_down(imgs["dframe"], level=0.46, black=0.3)
+    imgs["aod_pins"] = lights_down(imgs["pins"], level=0.5, black=0.1)
+    imgs["hour_aod"] = night_hand(imgs["hour"], lo=96, hi=232)
+    imgs["minute_aod"] = night_hand(imgs["minute"], lo=96, hi=232)
+    imgs["cap_aod"] = night_hand(imgs["cap"], halo=0)
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -445,7 +501,8 @@ def build(S):
                         inner=f'<Transform target="alpha" value="{xml_escape(phase_alpha(i))}"/>')
              for i in range(len(sprites))]
     dim_moons = [m_.replace(f'resource="moon_{i}"', f'resource="moon_dim_{i}"').replace(f'name="moon_{i}"', '') for i, m_ in enumerate(moons)]
-    dim_date = text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=21, color="#8a7e6c", weight="NORMAL")
+    dim_moons = [m_.replace(f'"moon_{i}"', f'"moon_dim_{i}"') for i, m_ in enumerate(moons)]
+    dim_date = text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=21, color="#a99b86", weight="MEDIUM")
     sec_len, sec_tail = S * 0.470, S * 0.110
     date = text(dx_ - 20, dy_ - 15, 40, 30, "%s", ["[DAY]"], size=21, color="#ffffff", weight="MEDIUM")
     date = date.replace('color="#ffffffff"', f'color="{cfg(5)}"')
@@ -479,7 +536,19 @@ def build(S):
             second_hand(S, sec_len, sec_tail, cfg(4), width=1.4, cw=(S * 0.0105, S * 0.082)),
             tinted(full_image("cap", S), 3),
         ], "active"),
-        group("ambient", S, [full_image("aod", S)] + dim_moons + [dim_date, hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [
+            tinted(full_image("aod_dial", S), 8),
+            tinted(full_image("aod_markers", S), 3),
+            full_image("aod_wsky", S),
+        ] + dim_moons + [
+            full_image("aod_wframe", S),
+            tinted(full_image("aod_dframe", S), 6),
+            dim_date,
+            tinted(full_image("aod_pins", S), 3),
+            tinted(rotating("hour_aod", S, hour_expr), 3),
+            tinted(rotating("minute_aod", S, min_expr), 3),
+            tinted(full_image("cap_aod", S), 3),
+        ], "ambient"),
     ])
     spec = {"images": imgs, "scene": scene, "configs": configs, "strings": strings}
     import mock_face

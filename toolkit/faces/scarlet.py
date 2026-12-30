@@ -16,8 +16,11 @@ rate 270 -> 120 degrees (40 -> 200 bpm), exactly where the design's printed scal
 import random
 from pathlib import Path
 
+from PIL import ImageEnhance
+
 from faces.lib import *
 from faces.lib import _col
+from faces.guilloche import night_hand, smooth
 
 NAME = "Scarlet"
 CLOCK = "ANALOG"
@@ -225,15 +228,6 @@ def _shadow_of(spr, blur, alpha):
     return sh.filter(ImageFilter.GaussianBlur(blur))
 
 
-def outline_of(spr, col=(170, 140, 90), thick=1):
-    a = spr.getchannel("A").point(lambda v: 255 if v > 90 else 0)
-    big = a.filter(ImageFilter.MaxFilter(2 * thick + 1))
-    edge = ImageChops.subtract(big, a)
-    out = Image.new("RGBA", spr.size, col + (255,))
-    out.putalpha(edge)
-    return out
-
-
 # ------------------------------------------------------------------ hands
 
 def gold_hand(S, tip, shoulder, hw, tail, tail_hw, lume, window, groove_hw, groove_top, lit="R", dark_col=GOLD_DARK):
@@ -400,24 +394,7 @@ def date_digits(S):
     return out, half
 
 
-# ------------------------------------------------------------------ ambient + seconds
-
-def ambient_layer(S):
-    k = _k(S)
-    c = S / 2
-    im, d = canvas(S)
-    for h in range(12):
-        x0, y0 = polar(c, c, 0.60 * c, h * 30)
-        x1, y1 = polar(c, c, 0.84 * c, h * 30)
-        d.line([x0 * SS, y0 * SS, x1 * SS, y1 * SS], fill=(150, 118, 72, 255), width=int((2.6 if h % 3 == 0 else 1.8) * SS))
-    r = c * 0.985
-    d.ellipse([(c - r) * SS, (c - r) * SS, (c + r) * SS, (c + r) * SS], outline=(58, 46, 30, 255), width=int(1.2 * SS))
-    for key, (sx, sy) in SUBS.items():
-        px_, py_ = _pt(S, sx, sy)
-        rr = SUB_R * k
-        d.ellipse([(px_ - rr) * SS, (py_ - rr) * SS, (px_ + rr) * SS, (py_ + rr) * SS], outline=(78, 62, 40, 255), width=int(1.0 * SS))
-    return down(im, S)
-
+# ------------------------------------------------------------------ seconds
 
 SEC_TIP, SEC_LUME0, SEC_TAIL = 595.0, 432.0, 187.0
 
@@ -460,6 +437,95 @@ def gauge(shadow_res, res, half, expr, pos):
     return [part_image(shadow_res, x + 1, y + 2, 2 * half, 2 * half, inner=rot), part_image(res, x, y, 2 * half, 2 * half, inner=rot)]
 
 
+# ---------------------------------------------------------------- always-on: the same watch in a dark room
+
+def _weight(S, fn):
+    """L mask from fn(r, angle) -> 0..1, with r as a share of the half size and angle clockwise from twelve."""
+    n = S // 2
+    m = Image.new("L", (n, n), 0)
+    px = m.load()
+    for y in range(n):
+        dy = (y + 0.5) / n * 2 - 1
+        for x in range(n):
+            dx = (x + 0.5) / n * 2 - 1
+            px[x, y] = round(255 * max(0.0, min(1.0, fn(math.hypot(dx, dy), math.atan2(dx, -dy)))))
+    return m.resize((S, S), Image.BICUBIC)
+
+
+def _lit_by(rgb, mask, level):
+    """`rgb` scaled by `level`, kept where `mask` is white."""
+    return ImageChops.multiply(rgb.point([min(255, round(v * level)) for v in range(256)] * 3), Image.merge("RGB", [mask] * 3))
+
+
+def _black_below(rgb, floor=8):
+    keep = rgb.convert("L").point(lambda v: 255 if v >= floor else 0)
+    return Image.composite(rgb, Image.new("RGB", rgb.size, (0, 0, 0)), keep)
+
+
+def _upper_left(r, a, r0, r1=1.0, power=3):
+    """Weight of the bezel light: a band r0..r1, strongest towards half past ten."""
+    band = smooth(r0 - 0.015, r0 + 0.015, r) * (1 - smooth(r1 - 0.012, r1 + 0.004, r))
+    return band * max(0.0, math.cos(a - math.radians(315))) ** power
+
+
+def _markers(S, spec):
+    """Mask of the applied hour markers: {hour: (inner r, outer r, inner half width, outer half width)} in px at 438."""
+    k = S / 438
+    m = Image.new("L", (S * 4, S * 4), 0)
+    d = ImageDraw.Draw(m)
+    for h, (r0, r1, w0, w1) in spec.items():
+        s, c_ = math.sin(math.radians(h * 30)), -math.cos(math.radians(h * 30))
+        d.polygon([((219 + s * r - c_ * w) * k * 4, (219 + c_ * r + s * w) * k * 4)
+                   for r, w in ((r0, w0), (r0, -w0), (r1, -w1), (r1, w1))], fill=255)
+    return m.resize((S, S), Image.LANCZOS)
+
+
+def night_plate(S, base, centres):
+    art = base.convert("RGB")
+    k = _k(S)
+    # red sunburst: a deep glow round the hub, black before the gold track
+    glow = _weight(S, lambda r, a: max(0.0, 1 - (r / 0.62) ** 2) ** 1.25)
+    out = _lit_by(ImageEnhance.Color(art).enhance(1.25), glow, 0.42)
+    # gold-framed lume batons
+    spec = {h: (127, 172, 7, 12) for h in range(12)}
+    spec.update({h: (150, 171, 8, 9) for h in (3, 6, 9)})
+    mk = _markers(S, spec)
+    bright = lights_down(art, 1.0, 0.12, sat=1.0).convert("RGB")
+    out = Image.composite(_lit_by(bright, mk, 0.55), out,
+                          ImageChops.multiply(mk, art.convert("L").point(lambda v: 255 if v > 90 else 0).filter(ImageFilter.MaxFilter(3))))
+    # gold: the outer edge of the bezel and the inner track ring, lit from the upper left
+    gold = lights_down(art, 1.0, 0.30, sat=1.05).convert("RGB")
+    rim = _weight(S, lambda r, a: max(_upper_left(r, a, 0.965, 0.99, 4), 0.55 * _upper_left(r, a, 0.775, 0.815, 6),
+                                      0.35 * smooth(0.95, 0.965, r) * max(0.0, math.cos(a - math.radians(135))) ** 4))
+    out = ImageChops.lighter(out, _lit_by(gold, rim, 0.72))
+    # the three sub-dials: dark wells with a gold lip, nothing in them
+    N = 4
+    wells = Image.new("L", (S * N, S * N), 0)
+    lips = Image.new("L", (S * N, S * N), 0)
+    wd, ld = ImageDraw.Draw(wells), ImageDraw.Draw(lips)
+    for cx, cy in centres.values():
+        R = SUB_R * k
+        box = [(cx - R) * N, (cy - R) * N, (cx + R) * N, (cy + R) * N]
+        wd.ellipse(box, fill=255)
+        ld.ellipse(box, outline=70, width=round(1.4 * N))
+        ld.arc(box, -20, 110, fill=215, width=round(1.8 * N))
+    out.paste((0, 0, 0), (0, 0), wells.resize((S, S), Image.LANCZOS))
+    lips = lips.resize((S, S), Image.LANCZOS)
+    out = ImageChops.lighter(out, _lit_by(Image.new("RGB", (S, S), (150, 120, 80)), lips, 0.85))
+    return circle_clip(_black_below(out, 9))
+
+
+def night_date_window(win):
+    """The date window by night: the same frame dimmed, its white wheel turned dark."""
+    rgb = win.convert("RGB")
+    wheel = rgb.convert("L").point(lambda v: 255 if v > 222 else 0).filter(ImageFilter.MaxFilter(3))
+    out = lights_down(win, 0.42, 0.1)
+    face = Image.new("RGB", win.size, (10, 10, 10))
+    dark = Image.composite(face, out.convert("RGB"), wheel).convert("RGBA")
+    dark.putalpha(win.getchannel("A"))
+    return dark
+
+
 def build(S):
     k = _k(S)
     c = S / 2
@@ -493,8 +559,22 @@ def build(S):
     imgs["hour_sh"], imgs["minute_sh"] = _shadow_of(hour, 2.6, 125), _shadow_of(minute, 2.4, 125)
     imgs["hub"] = hub_gold(S)
     imgs["cap"] = cap(S)
-    imgs["aod"] = ambient_layer(S)
-    imgs["hour_aod"], imgs["minute_aod"] = outline_of(hour), outline_of(minute)
+    # always-on: the same watch with the lights down: red glow, lumed batons, solid gold hands, the date
+    imgs["aod"] = night_plate(S, base, centres)
+    imgs["hour_aod"] = night_hand(hour, lo=70, hi=212)
+    imgs["minute_aod"] = night_hand(minute, lo=70, hi=212)
+    boss = Image.new("L", (S * 4, S * 4), 0)
+    br = 60.0 * k
+    ImageDraw.Draw(boss).ellipse([(c - br) * 4, (c - br) * 4, (c + br) * 4, (c + br) * 4], fill=255)
+    top = imgs["hub"].copy()
+    top.putalpha(ImageChops.multiply(top.getchannel("A"), boss.resize((S, S), Image.LANCZOS)))
+    top.alpha_composite(imgs["cap"])
+    imgs["cap_aod"] = night_hand(top, lo=50, hi=170, halo=0)
+    imgs["win_aod"] = night_date_window(win)
+    for n, im in dig.items():
+        grey = Image.new("RGBA", im.size, (188, 184, 172, 255))
+        grey.putalpha(im.getchannel("A"))
+        imgs[f"n{n}"] = grey
 
     hour_expr = "([HOUR_0_11] + [MINUTE] / 60) * 30"
     min_expr = "([MINUTE] + [SECOND] / 60) * 6"
@@ -506,6 +586,7 @@ def build(S):
     hr = gexpr("heart", "(clamp([HEART_RATE], 40, 200) - 40) / 160")
     steps = gexpr("steps", "clamp([STEP_COUNT], 0, 10000) / 10000")
 
+    night_digits = [part_image(f"n{n}", wcx - dhalf, wcy - dhalf, 2 * dhalf, 2 * dhalf, inner=f'<Transform target="alpha" value="[DAY] == {n} ? 255 : 0"/>') for n in range(1, 32)]
     digit_parts = [part_image(f"d{n}", wcx - dhalf, wcy - dhalf, 2 * dhalf, 2 * dhalf, inner=f'<Transform target="alpha" value="[DAY] == {n} ? 255 : 0"/>') for n in range(1, 32)]
     scene = "\n    ".join([
         group("active", S, [
@@ -525,7 +606,8 @@ def build(S):
             second_hand(S),
             full_image("cap", S),
         ], "active"),
-        group("ambient", S, [full_image("aod", S), hands(S, "hour_aod", "minute_aod")], "ambient"),
+        group("ambient", S, [full_image("aod", S), part_image("win_aod", wcx - whalf, wcy - whalf, 2 * whalf, 2 * whalf),
+                             *night_digits, hands(S, "hour_aod", "minute_aod"), full_image("cap_aod", S)], "ambient"),
     ])
 
     # picker preview at 10:08:36 with the sample data (84 %, 72 bpm, 6 420 steps), day 18
